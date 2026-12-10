@@ -24,6 +24,7 @@ description: >- # this means to ignore newlines until "baseurl:"
 author: Janaki Ram Puli
 baseurl: "" # the subpath of your site, e.g. /blog
 url: "https://janakirampuli.github.io" # sitemap, canonical links and llms.txt need the full URL
+timezone: Asia/Kolkata # dates in front matter are IST, so CI (UTC) does not treat a note dated today as a future page and skip it
 twitter_username: foo_7755
 github_username:  janakirampuli
 
