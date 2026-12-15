@@ -1,7 +1,7 @@
 import { infoFor } from './health-info.js';
 import {
   addRegularity, bedtimeEffect, compareWeeks, completeDays, estimateSleepGaps, findLevers,
-  vitalsCheck, watchPeriod, weekendShift, weeklySummaries,
+  SLEEP_STAGES, SLEEP_VITALS, vitalsCheck, watchPeriod, weekendShift, weeklySummaries,
 } from './health-insights.js';
 
 const root = document.getElementById('health-dashboard');
@@ -10,6 +10,7 @@ const status = document.getElementById('hd-status');
 const DAY_MS = 86400000;
 const MOVING_WINDOW = 7;
 const MOVING_MIN_POINTS = 3;
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 const MARGIN = { top: 10, right: 54, bottom: 26, left: 46 };
 const PLOT_HEIGHT = 190;
@@ -317,6 +318,10 @@ function tipRow(tip, color, label, value) {
 function fillDayTip(chart) {
   return (tip, day) => {
     html('div', 'hd-tip__date', chart.weekly ? `Week of ${shortDate(day.date)}` : longDate(day.date), tip);
+    if (day.estimated && chart.series.some(({ key }) =>
+      (SLEEP_STAGES.includes(key) || SLEEP_VITALS.includes(key)) && Number.isFinite(day[key]))) {
+      html('div', 'hd-tip__name', 'Estimated from earlier nights', tip);
+    }
     let rows = 0;
     chart.series.forEach((series) => {
       const value = day[series.key];
@@ -390,7 +395,7 @@ function renderLine(frame, chart, days, width) {
 
   labelRange(plot, chart, ticks);
 
-  // Labels the line ends, unless they would collide, then the legend and tooltip carry them.
+  // Keep nearby values legible in the right margin, in the same order as the lines.
   const ends = chart.series
     .filter((s) => !s.thin)
     .map((series) => {
@@ -398,17 +403,24 @@ function renderLine(frame, chart, days, width) {
       while (index > 0 && !Number.isFinite(days[index][series.key])) index -= 1;
       return { series, index, value: days[index][series.key] };
     })
-    .filter((end) => Number.isFinite(end.value));
-  const apart = ends.every((a, i) => ends.every((b, j) => i >= j || Math.abs(plot.y(a.value) - plot.y(b.value)) > 14));
-  ends.forEach(({ series, index, value }) => {
+    .filter((end) => Number.isFinite(end.value))
+    .sort((a, b) => b.value - a.value);
+  let nextY = MARGIN.top;
+  ends.forEach(({ series, index, value }, i) => {
+    const y = plot.y(value);
+    const limit = MARGIN.top + PLOT_HEIGHT - (ends.length - i - 1) * 16;
+    const labelY = Math.min(limit, Math.max(y, nextY));
+    nextY = labelY + 16;
+    const x = width - MARGIN.right;
+    if (labelY !== y || plot.x(index) < x) {
+      svg('line', { x1: plot.x(index), y1: y, x2: x + 8, y2: labelY, stroke: series.color, 'stroke-dasharray': '2 2' }, plot.node);
+    }
     svg('circle', {
-      cx: plot.x(index), cy: plot.y(value), r: 4, fill: series.color,
+      cx: plot.x(index), cy: y, r: 4, fill: series.color,
       stroke: 'var(--hd-surface)', 'stroke-width': 2,
     }, plot.node);
-    if (apart) {
-      const label = svg('text', { class: 'hd-end', x: plot.x(index) + 8, y: plot.y(value) + 4 }, plot.node);
-      label.textContent = chart.formatAxis(value >= 100 ? Math.round(value) : Math.round(value * 10) / 10);
-    }
+    const label = svg('text', { class: 'hd-end', x: x + 10, y: labelY + 4 }, plot.node);
+    label.textContent = chart.formatAxis(value >= 100 ? Math.round(value) : Math.round(value * 10) / 10);
   });
 
   frame.appendChild(plot.node);
@@ -899,7 +911,7 @@ function addSwitchChart(grid, chart, allDays) {
 function addChart(grid, chart, allDays) {
   if (chart.kind === 'switch') return addSwitchChart(grid, chart, allDays);
   const source = chart.weekly
-    ? weeklySummaries(completeDays(allDays, new Date().toLocaleDateString('en-CA')))
+    ? weeklySummaries(completeDays(allDays, today))
     : allDays;
   const days = chart.series ? fromFirstReading(source, chart) : source;
   const data = chart.kind === 'histogram' ? histogramData(days, chart.key, chart.bucket) : null;
@@ -1213,9 +1225,25 @@ function renderWeekend(parent, shift) {
   });
 }
 
-function renderOverview(content, allDays) {
-  const today = new Date().toLocaleDateString('en-CA');
-  const days = completeDays(allDays, today);
+function renderSummary(content, days, weeks) {
+  const recent = days.slice(-7);
+  const metrics = weeks.filter(({ goal }) => ['asleep', 'resting_hr', 'steps', 'exercise_min'].includes(goal.key));
+  if (!metrics.length) return;
+  const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+  const range = dates.formatRange(toTime(recent[0].date), toTime(recent.at(-1).date));
+  html('div', 'hd-period', `Daily averages · ${range} (IST)`, content);
+  const row = html('div', 'hd-summary', undefined, content);
+  metrics.forEach(({ goal, last }) => {
+    const item = html('div', '', undefined, row);
+    html('span', '', goal.label, item);
+    const minutes = Math.round(last.average * 60);
+    const value = goal.key === 'asleep' ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : goal.format(last.average);
+    html('strong', '', value, item);
+    if (last.count < recent.length) html('small', '', `${last.count} of ${recent.length} days recorded`, item);
+  });
+}
+
+function renderOverview(content, allDays, days, weeks) {
   if (days.length === 0) return;
   const heading = html('div', 'hd-section', undefined, content);
   sectionTitle('5. Patterns and progress', heading);
@@ -1224,7 +1252,7 @@ function renderOverview(content, allDays) {
   // Includes today, because last night is complete even though today is not.
   const check = vitalsCheck(allDays);
   if (check) renderVitals(section, check);
-  renderWeeks(section, compareWeeks(days));
+  renderWeeks(section, weeks);
   const effect = bedtimeEffect(days);
   if (effect) renderBedtime(section, effect);
   const shift = weekendShift(days);
@@ -1236,6 +1264,9 @@ function render(content, days) {
   closeInfo();
   content.replaceChildren();
   const sleepDays = estimateSleepGaps(days);
+  const completed = completeDays(days, today);
+  const weeks = compareWeeks(completed);
+  renderSummary(content, completed, weeks);
 
   SECTIONS.forEach((section) => {
     const heading = html('div', 'hd-section', undefined, content);
@@ -1248,7 +1279,7 @@ function render(content, days) {
     if (draws.length === 0) heading.remove();
   });
 
-  renderOverview(content, days);
+  renderOverview(content, days, completed, weeks);
   renderTiles(content, days);
   document.dispatchEvent(new Event('section-rail:refresh'));
 }

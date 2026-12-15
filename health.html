@@ -8,7 +8,7 @@ extra_css:
 ---
 
 <h1>Health</h1>
-<div class="hd" id="health-dashboard" data-src="https://health.janakirampuli.workers.dev/public/daily.json">
+<div class="hd" id="health-dashboard" data-src="{% if site.serving %}/health/daily.json{% else %}https://health.janakirampuli.workers.dev/public/daily.json{% endif %}">
   <p class="hd-status" id="hd-status" role="status">Loading...</p>
   <noscript><p class="hd-status">This dashboard needs JavaScript.</p></noscript>
 </div>
