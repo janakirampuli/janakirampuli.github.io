@@ -6,6 +6,8 @@ agent_markdown: true
 description: "Janaki Ram Puli: software engineer at WarpBuild (YC S21), previously at Oracle on MicroTx, B.Tech CSE from IIT Bombay."
 ---
 
+Hey, I'm Janaki, a software engineer at [WarpBuild](https://www.warpbuild.com/) (YC S21). I work on CI/CD infrastructure and [Helios](https://www.heliosapp.com/), where AI agents use cloud computers to handle recurring tasks across a team's tools. I'm interested in AI and distributed systems.
+
 <div class="timeline" aria-label="Janaki Ram timeline">
   <div class="timeline__item">
     <span class="timeline__axis-dot" aria-hidden="true"></span>
@@ -103,7 +105,3 @@ description: "Janaki Ram Puli: software engineer at WarpBuild (YC S21), previous
     </div>
   </div>
 </div>
-
----
-
-Hey, I'm Janaki Ram -- a Software Engineer at [WarpBuild](https://www.warpbuild.com/) (YC S21), where I work on some good problems around CI/CD infra and agents for work automation. Before this, I spent two years at Oracle on the Transaction Manager for Microservices ([MicroTx](https://www.oracle.com/database/transaction-manager-for-microservices/)) team. I'm interested in AI and distributed systems.
