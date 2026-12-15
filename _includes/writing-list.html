@@ -1,0 +1,12 @@
+<h1 class="post-list-heading">{{ page.list_title | default: page.title | escape }}</h1>
+{% assign date_format = site.minima.date_format | default: "%b %-d, %Y" %}
+<ul class="post-list">
+  {% for entry in include.entries %}
+    <li>
+      <a class="post-link" href="{{ entry.url | relative_url }}">{{ entry.title | escape }}</a>
+      <time datetime="{{ entry.date | date: '%Y-%m-%d' }}">{{ entry.date | date: date_format }}</time>
+      {% if site.minima.show_excerpts %}{{ entry.excerpt }}{% endif %}
+    </li>
+  {% endfor %}
+</ul>
+{% if include.entries.size == 0 %}<p>Nothing published yet.</p>{% endif %}

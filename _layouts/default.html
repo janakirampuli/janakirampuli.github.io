@@ -19,6 +19,9 @@
         <link rel="stylesheet" href="{{ css | relative_url }}">
       {%- endfor -%}
     {%- endif -%}
+    {% unless page.layout == 'index' %}
+      <link rel="stylesheet" href="{{ '/assets/css/pages.css' | relative_url }}">
+    {% endunless %}
     <script>
       // Apply the saved theme or the system setting before the first paint.
       // The dark styles are in main.css under html.dark-mode, so they are already loaded.
@@ -32,7 +35,7 @@
       })();
     </script>
 
-    <title>foo</title>
+    <title>{% if page.title %}{{ page.title | escape }} · {% endif %}{{ site.title | escape }}</title>
     {% seo title=false %}
     {%- capture markdown_url -%}{% include markdown-url.html page=page %}{%- endcapture -%}
     {%- if markdown_url != "" %}
@@ -49,7 +52,7 @@
     <header>
       <div class="container">
         <a id="a-title" href="{{ '/' | relative_url }}">
-          <h1>foo</h1>
+          ← home
         </a>
 
         <section id="pages">
@@ -57,7 +60,7 @@
           {%- if site.nav -%}
             {%- for item in site.nav -%}
               {%- assign url_start = page.url | slice: 0, item.url.size -%}
-              <a href="{{ item.url | relative_url }}"{% if url_start == item.url or item.url == '/blog/' and page.layout == 'post' %} aria-current="page"{% endif %}>{{ item.title | escape }}</a>
+              <a href="{{ item.url | relative_url }}"{% if url_start == item.url %} aria-current="page"{% elsif item.url == '/blog/' and page.layout == 'post' %} aria-current="location"{% endif %}>{{ item.title | escape }}</a>
             {%- endfor -%}
           {%- else -%}
             <a href="{{ '/' | relative_url }}">Home</a>
@@ -125,7 +128,9 @@
     {% include palette-data.html %}
 
     <!-- Interactive widgets / progressive enhancements -->
-    <script type="module" src="{{ '/assets/js/interactive.js?v=' | append: site.github.build_revision | relative_url }}"></script>
+    {% assign script_version = site.github.build_revision %}
+    {% if jekyll.environment == 'development' %}{% assign script_version = site.time | date: '%s' %}{% endif %}
+    <script type="module" src="{{ '/assets/js/interactive.js?v=' | append: script_version | relative_url }}"></script>
     <script>
       const toggleButton = document.getElementById('theme-toggle');
 

@@ -343,7 +343,7 @@ html.dark-mode .hd {
   color: var(--hd-ink-2);
   cursor: pointer;
   display: inline-flex;
-  font: italic 700 10px/1 Georgia, serif;
+  font: italic 700 10px/1 var(--ia-font-sans);
   height: 15px;
   justify-content: center;
   margin-left: 6px;
@@ -377,7 +377,7 @@ html.dark-mode .hd {
   border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   box-sizing: border-box;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--ia-font-sans);
   font-size: 13px;
   line-height: 1.45;
   max-width: min(320px, calc(100vw - 24px));

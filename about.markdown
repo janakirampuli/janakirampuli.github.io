@@ -17,7 +17,7 @@ description: "Janaki Ram Puli: software engineer at WarpBuild (YC S21), previous
       <div class="timeline__title">WarpBuild · Software Engineer</div>
       <div class="timeline__subtitle">Fast CI/CD · GitHub Actions Runners (YC S21)</div>
       <div class="timeline__desc">
-        Building high-performance CI/CD infrastructure (drop-in GitHub Actions runners that are faster and cheaper than the defaults) and Helios, an always-on AI automation assistant for software delivery.
+        Building high-performance CI/CD infrastructure (drop-in GitHub Actions runners that are faster and cheaper than the defaults). I also work on Helios, an agent harness that gives teams across an organisation a shared library, proactive agents, and integrations with the tools they already use.
       </div>
     </div>
   </div>
@@ -77,15 +77,14 @@ description: "Janaki Ram Puli: software engineer at WarpBuild (YC S21), previous
       <div class="timeline__subtitle">B.Tech · Computer Science & Engineering</div>
       <div class="timeline__desc">
         Four years that shaped both my career and my personality. Amazing campus, and even more amazing (and ridiculously smart) people.
-        <ol>
+        <ul>
           <li>Spent a lot of time with friends, games, and roaming around beautiful Mumbai.</li>
           <li>Worked as a Teaching Assistant for two courses, helping students.</li>
           <li>Completed an R&amp;D project in adversarial machine learning.</li>
           <li>Interned at a three-person startup and learned what building software actually feels like in the real world.</li>
           <li>Interned at Oracle during my third-year summer - my first experience working at scale.</li>
           <li>The first year happened during COVID, which made the beginning unusual, but the remaining years made up for it.</li>
-          <li>Graduated with a GPA of 8.31, and lots of memories for a lifetime.</li>
-        </ol>
+        </ul>
       </div>
     </div>
   </div>

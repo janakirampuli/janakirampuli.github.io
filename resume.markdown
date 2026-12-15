@@ -4,10 +4,10 @@ title: Resume
 permalink: /resume/
 agent_markdown: true
 section_rail: true
-description: "Resume of Janaki Ram Puli: work at WarpBuild and Oracle, projects in LLMs, GPUs and computer vision, JEE Advanced AIR 199, and patents on agentic workflows."
+description: "Janaki Ram Puli’s résumé covers work at WarpBuild and Oracle, projects in LLMs, GPUs and computer vision, and JEE Advanced AIR 199."
 ---
 
-<!-- # Janaki Ram Puli -->
+# Janaki Ram Puli
 
 <p>
   <a href="{{ '/assets/files/Janaki_Resume.pdf' | relative_url }}" target="_blank" rel="noopener noreferrer">
@@ -15,34 +15,27 @@ description: "Resume of Janaki Ram Puli: work at WarpBuild and Oracle, projects 
   </a>
 </p>
 
-**Software Engineer, WarpBuild**
-
-**Interests:** Deep Learning & Machine Learning · Distributed Systems
-
----
-
 ## Education
 
 | Year | Degree | Institute | CGPA |
 | :-- | :-- | :-- | :-- |
-| Aug 2020 - May 2024 | B.Tech, Computer Science | Indian Institute of Technology (IIT) Bombay | 8.31/10 |
+| Aug 2020 - May 2024 | B.Tech, Computer Science | IIT Bombay | 8.31/10 |
 
 **Teaching Assistant -- IIT Bombay**
 
 - PH107: Quantum Physics and Applications  
 - PH108: Electricity and Magnetism  
 - Assisted course instruction and provided academic support for 45+ undergraduate students.
-- Graded assignments, answered queries, and contributed to exam preparation and course material.
 
 ---
 
 ## Work Experience
 
-### **Software Engineer | WarpBuild**
+### **MTS | WarpBuild**
 *May 2026 - Present*
 
 - Building high-performance CI/CD infrastructure at WarpBuild (YC S21): drop-in GitHub Actions runners that are ~2x faster and ~50% cheaper than GitHub-hosted runners.
-- Working on Helios, an always-on AI automation assistant for software delivery workflows.
+- Working on Helios, an agent harness that gives teams across an organisation a shared library, proactive agents, and integrations with the tools they already use.
 
 ---
 
@@ -136,15 +129,5 @@ description: "Resume of Janaki Ram Puli: work at WarpBuild and Oracle, projects 
 - Top 800 -- Indian National Chemistry Olympiad (INChO)
 
 ---
-
-## Patents
-
-- Native Integration of Retrieval-Augmented Generation (RAG) pipelines in durable workflows
-- System and Method for Agentic Task Execution in MicroTx Workflow Engine
-- Multi-Agent Orchestration with Dynamic Workflow Composition using Agentic planner in workflow
-- Transaction System Task for Distributed Transactions in MicroTx Workflow
-
----
-
 
 *Last updated: 3 Jul, 2026*

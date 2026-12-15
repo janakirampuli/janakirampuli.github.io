@@ -339,6 +339,18 @@ function enhanceTOC(root = document) {
 
 enhanceTOC();
 
+// Keep the full contents list available when JavaScript is disabled.
+for (const toc of document.querySelectorAll('.writing > h2#contents + .ia-toc')) {
+  const heading = toc.previousElementSibling;
+  const details = document.createElement('details');
+  details.className = 'writing-contents';
+  details.id = heading.id;
+  details.open = location.hash === '#contents';
+  details.append(el('summary', {}, heading.textContent));
+  heading.replaceWith(details);
+  details.append(toc);
+}
+
 /* -----------------
  * Back to top button
  * ----------------- */
