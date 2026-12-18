@@ -6,7 +6,7 @@ agent_markdown: true
 description: "Janaki Ram Puli: software engineer at WarpBuild (YC S21), previously at Oracle on MicroTx, B.Tech CSE from IIT Bombay."
 ---
 
-Hey, I'm Janaki, a software engineer at [WarpBuild](https://www.warpbuild.com/) (YC S21). I work on CI/CD infrastructure and [Helios](https://www.heliosapp.com/), where AI agents use cloud computers to handle recurring tasks across a team's tools. I'm interested in AI and distributed systems.
+Hey, I'm Janaki, a software engineer at [WarpBuild](https://www.warpbuild.com/) (YC S21). I work on CI/CD infrastructure for GitHub Actions. Our runners are faster and cheaper than GitHub's hosted runners. I also work on [Helios](https://www.heliosapp.com/), an agent harness that gives teams across an organisation a shared library, proactive agents, and integrations with the tools they already use. I'm interested in AI and distributed systems.
 
 <div class="timeline" aria-label="Janaki Ram timeline">
   <div class="timeline__item">
@@ -19,7 +19,7 @@ Hey, I'm Janaki, a software engineer at [WarpBuild](https://www.warpbuild.com/) 
       <div class="timeline__title">WarpBuild · Software Engineer</div>
       <div class="timeline__subtitle">Fast CI/CD · GitHub Actions Runners (YC S21)</div>
       <div class="timeline__desc">
-        Building high-performance CI/CD infrastructure (drop-in GitHub Actions runners that are faster and cheaper than the defaults). I also work on Helios, an agent harness that gives teams across an organisation a shared library, proactive agents, and integrations with the tools they already use.
+        I build CI/CD infrastructure for GitHub Actions. Our runners are a faster, cheaper drop-in replacement for GitHub's hosted runners. I also work on Helios, an agent harness that gives teams across an organisation a shared library, proactive agents, and integrations with the tools they already use.
       </div>
     </div>
   </div>
