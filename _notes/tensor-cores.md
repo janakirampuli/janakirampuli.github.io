@@ -335,24 +335,6 @@ for (int k0 = 0; k0 < K; k0 += 16) {
 
 The swizzled addresses repeat at every step, so the compiler computes them once before the loop, and each step runs the same instructions as in kernel 13.
 
-<details markdown="1">
-<summary>Chunks and banks in numbers</summary>
-
-A chunk is 16 bytes of a row, which is 8 BF16 numbers. The kernels move shared memory in chunks because one copy instruction of kernel 13 writes 16 bytes, and one row of an `ldmatrix` square is 16 bytes as well.
-
-Shared memory has 32 banks of 4 bytes, and the byte at address `a` lies in bank `(a / 4) % 32`. A chunk covers 4 neighboring banks, so the chunk at address `a` lies in the group of banks `(a / 16) % 8`. In one pass, shared memory serves one chunk from each of the 8 groups, which is 128 bytes. An `ldmatrix` square reads one chunk from each of 8 rows, so it takes one pass only when the 8 chunks lie in 8 different groups.
-
-A row of `s_B` holds 128 numbers, which is 256 bytes. Chunk `c` of row `r` therefore starts at byte `256r + 16c`, in group `c % 8`. The group doesn't depend on the row, so the 8 rows of a square all land in the same group, and the square takes 8 passes. With the swizzle, the chunk starts at place `c ^ (r % 8)` of its row, in group `(c % 8) ^ (r % 8)`. For a fixed `c`, the 8 rows of a square give 8 different groups.
-
-A row of `s_A` holds 16 numbers, which is 32 bytes, so 4 rows share one span of 128 bytes. Chunk `c` of row `r` starts at byte `32r + 16c`, in group `(2r + c) % 8`. Rows `r` and `r + 4` therefore land in the same group. The swizzle `c ^ ((r / 4) % 2)` swaps the 2 chunks of rows 4 to 7, which moves them to the odd groups. Here are the groups of chunk 0 in the 8 rows of a square:
-
-| Row of the square | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|---|
-| Group in kernel 13 | 0 | 2 | 4 | 6 | 0 | 2 | 4 | 6 |
-| Group in kernel 14 | 0 | 2 | 4 | 6 | 1 | 3 | 5 | 7 |
-
-</details>
-
 Kernel 14 took 0.75 ms, which is 183.0 TFLOPS and 1.74 times faster than kernel 13.
 
 ### What changed
@@ -507,8 +489,6 @@ The program on the CPU fills in the tensor map of `A` with these arguments to `c
 
 One TMA copy can move at most 256 rows of at most 256 numbers. With the swizzle, a row of the copy can be at most 128 bytes, which is 64 BF16 numbers. A tile of `A` is 64 numbers wide, so one copy moves it. A tile of `B` is 128 columns wide, so it takes two copies of 64 columns. The bytes from one row to the next have to be a multiple of 16, which is where the rule for `K` and `N` comes from.
 
-The tensor map itself takes 128 bytes. The kernel takes it as a parameter marked `const __grid_constant__`, so the tensor map stays among the kernel's parameters, where TMA can read it. TMA needs each tile in shared memory to start on a multiple of 128 bytes. TMA works out the swizzled places from the bits of the address, so the kernels start each tile on a multiple of 1,024 bytes instead. Row `r` of a tile then gets the order of `r % 8`, as `s_B` did in kernel 14.
-
 An mbarrier is a 64-bit number in shared memory. It holds the current phase, the number of arrivals that a phase expects, the number of arrivals still missing, and the bytes still to come, which the instruction names call `tx`:
 
 1. `mbarrier.init` with a count `n` sets the phase to 0, and both the expected and the missing arrivals to `n`.
@@ -516,7 +496,7 @@ An mbarrier is a 64-bit number in shared memory. It holds the current phase, the
 3. As each part of a TMA copy lands, TMA takes its bytes off the bytes still to come.
 4. When the missing arrivals and the bytes still to come are both 0, the phase is complete. The mbarrier moves to the next phase and resets the missing arrivals to `n`.
 
-`mbarrier.try_wait.parity` with parity `p` returns true if the phase with parity `p` is the one that just completed, and false if it is the current phase. A thread that is never more than one phase behind can therefore wait for use `u` of a buffer with the parity `u % 2`. `try_wait` can also pause the thread until the phase completes or a time limit passes, so the loop around it doesn't check again at full speed. A phase can expect at most 2²⁰ − 1 arrivals, and it can wait for at most 2²⁰ − 1 bytes, about 1 MB.
+`mbarrier.try_wait.parity` with parity `p` returns true if the phase with parity `p` is the one that just completed, and false if it is the current phase. A thread that is never more than one phase behind can therefore wait for use `u` of a buffer with the parity `u % 2`.
 
 After thread 0 sets up the mbarriers, it runs `fence.mbarrier_init.release.cluster`, which makes the setups visible to the other threads. The threads that use an mbarrier after the next `__syncthreads()` then find it set up.
 
@@ -612,50 +592,9 @@ A block gets its columns of tensor memory in three steps:
 
 A warp can't read every row. Warp `w` can read only rows `32 (w % 4)` to `32 (w % 4) + 31`, so 4 neighboring warps cover the 128 rows between them. Kernel 17 has exactly 4 warps, and warp `w` reads rows `32w` to `32w + 31` of the sums.
 
-`tcgen05.ld.32x32b.x32` reads 32 rows and 32 columns. Each thread of the warp gets one row of the sums and 32 neighboring columns of it, in 32 registers. The thread can use the registers as soon as the load is done, and the kernel runs `tcgen05.wait::ld` right after the load. The wait orders the load before what the thread does later with tensor memory. For example, the `tcgen05.dealloc` at the end must not free the columns while a load still reads them.
+`tcgen05.ld.32x32b.x32` reads 32 rows and 32 columns. Each thread of the warp gets one row of the sums and 32 neighboring columns of it, in 32 registers. The kernel runs `tcgen05.wait::ld` after each load, so the sums are in the registers before the thread uses them, and before the columns are freed at the end.
 
-The `tcgen05` instructions run in the background, and the ordinary barriers and mbarrier waits don't order them by themselves. Two instructions do it:
-
-- `tcgen05.fence::before_thread_sync` goes before a barrier or an arrival. It makes the earlier `tcgen05` instructions of the thread come before it. `tcgen05.commit` does the same by itself.
-- `tcgen05.fence::after_thread_sync` goes after a barrier or a wait. It makes the later `tcgen05` instructions come after it. The thread that issues the products runs it after each wait on `full[s]`, and warps 0 to 3 run it after the wait on `done`.
-
-Products into the same sums need neither instruction and no wait between them. The tensor core finishes the writes of one `tcgen05.mma` to the sums before the next `tcgen05.mma` with the same shape and the same sums reads them.
-
-</details>
-
-<details markdown="1">
-<summary>The two descriptors bit by bit</summary>
-
-The shared memory descriptor is a 64-bit number. Kernel 17 fills these fields, and leaves the others at 0:
-
-| First bit | Field | Tile of `A` | Tile of `B` |
-|---|---|---|---|
-| 0 | start address / 16 | the tile, plus 32 bytes for each part of 16 along `k` | the tile, plus 2,048 bytes for each part of 16 along `k` |
-| 16 | leading byte offset / 16 | 16 bytes, not used | 8,192 bytes |
-| 32 | stride byte offset / 16 | 1,024 bytes | 1,024 bytes |
-| 46 | fixed value, 3 bits | 0b001 on `sm_100` | 0b001 |
-| 49 | base offset, 3 bits | 0 | 0 |
-| 61 | swizzle, 3 bits | 2, the swizzle of the tensor map | 2 |
-
-The tensor core reads a swizzled tile in groups of 8 rows of 128 bytes, which is 1,024 bytes, the span after which the swizzle pattern repeats. The fields tell it where the groups lie:
-
-- A row of the tile of `A` runs along `k`, so `A` is K-major. Its 128-byte rows hold all 64 numbers of a step along `k`, and its groups of 8 rows are 1,024 bytes apart, the stride byte offset. For a K-major tile with a swizzle, the leading byte offset is not used.
-- A row of the tile of `B` runs along `n`, so `B` is MN-major. The tile sits in shared memory in parts of 64 columns, one from each TMA copy, and the 8 rows of a group belong to 8 neighboring values of `k`. The groups along `k` are 1,024 bytes apart, the stride byte offset. Neighboring parts are 64 rows × 128 bytes = 8,192 bytes apart, the leading byte offset.
-- One `tcgen05.mma` covers 16 along `k`. For the next 16, the start address of `A` moves 32 bytes along its rows, and the start address of `B` moves 16 rows down, which is 2,048 bytes. The tensor core applies the swizzle to the bits of each address it reads, so a start address in the middle of a row still finds the right chunks. The base offset is for tiles that don't start on a multiple of 1,024 bytes, and the kernel's tiles always do.
-
-The instruction descriptor is a 32-bit number:
-
-| Bits | Field | Kernel 17 |
-|---|---|---|
-| 4 to 5 | format of the sums | 1, FP32 |
-| 7 to 9 | format of `A` | 1, BF16 |
-| 10 to 12 | format of `B` | 1, BF16 |
-| 15 | `A` transposed | 0, K-major |
-| 16 | `B` transposed | 1, MN-major |
-| 17 to 22 | N / 8 | 32, for N = 256 |
-| 24 to 28 | M / 16 | 8, for M = 128 |
-
-The other bits stay 0, because the kernel uses none of the options that they switch on. With one block, `tcgen05.mma` allows M = 64 or 128, N from 8 to 256 in steps of 8, and K = 16 for 16-bit inputs.
+The `tcgen05` instructions run in the background, so ordinary barriers and mbarrier waits don't put them in order by themselves. The kernel adds a `tcgen05.fence` instruction next to each barrier and wait that has to order them.
 
 </details>
 
@@ -728,12 +667,6 @@ The only new instruction is a plain `mbarrier.arrive`, which warps 0 to 3 use to
 The kernel launches one block for each SM, or one for each tile of `C` if there are fewer tiles. Each block needs 193 KB of shared memory, which is 4 buffers of 48 KB plus 1 KB to align the first tile. An SM has 228 KB, so only one block fits on an SM. The 148 blocks therefore give each SM one block.
 
 Block `b` takes the tiles `b`, `b + 148`, `b + 296` and so on, in row order. At M = N = K = 4096 there are 512 tiles of 128 by 256, so 68 blocks compute 4 tiles and the other 80 compute 3. Each role works out the same list of tiles by itself, from `blockIdx.x` and the number of tiles, so the roles never tell each other which tile comes next.
-
-The copy warp and the product warp each count the steps along `k` over all their tiles in a counter `it`. Step `it` uses buffer `it % STAGES`, and it is use number `it / STAGES` of that buffer:
-
-- The product warp waits on `full[s]` with the parity `(it / STAGES) % 2`.
-- The copy warp waits on `empty[s]` for the use before, with the parity `(it / STAGES - 1) % 2`. In the first `STAGES` steps the buffers start out free, so it skips the wait.
-- Warps 0 to 3 wait on `tmem_full` for tile `t` with the parity `t % 2`, and the product warp waits on `tmem_empty` for tile `t - 1` before it starts tile `t`.
 
 Only lane 0 of warps 4 and 5 runs a loop, and the other 31 lanes of warps 4 and 5 go straight to the end of the kernel. One thread is enough, because each TMA copy and each `tcgen05.mma` does the work of a whole tile.
 
@@ -808,17 +741,6 @@ for (each tile t of C of this block) {
 ```
 
 The product warp waits on `tmem_empty[a]` before tile `t`, which tells it that warps 0 to 3 have read tile `t - 2` out of the same set.
-
-<details markdown="1">
-<summary>The buffer, fence.proxy.async and the groups of stores</summary>
-
-The tensor map of `C` describes an FP32 matrix. One TMA store moves 32 by 32 sums, so each of its rows is 128 bytes. The tensor map names the same swizzle as the tensor maps of `A` and `B`. Lane `i` writes row `i` of the warp's buffer as 8 chunks of 4 sums, and chunk `j` goes to place `j ^ (i % 8)`. A row is 128 bytes, so place `j ^ (i % 8)` is also the chunk's group of banks. One store instruction of the warp writes one chunk in each lane, 512 bytes in all, so it needs at least 4 passes. In each run of 8 lanes, the chunks land in 8 different groups, so the store takes exactly 4 passes.
-
-The threads write the buffer with ordinary stores, and TMA reads it on a path of its own. TMA may not see an ordinary store until the thread that stored runs `fence.proxy.async.shared::cta`, so each lane runs it after its writes. The `__syncwarp()` that follows makes lane 0 issue the TMA store only after every lane has run the instruction.
-
-`cp.async.bulk.commit_group` closes the TMA stores that the thread issued since its last commit into a group. `cp.async.bulk.wait_group.read N` waits until at most `N` of the thread's groups still have to read their buffers. Without `.read`, the wait lasts until the stores have also written their numbers to global memory. Kernel 19 only needs the buffer back, so it uses `.read`.
-
-</details>
 
 Kernel 19 took 0.109 ms, which is 1,260 TFLOPS and 1.11 times faster than kernel 18.
 
@@ -923,12 +845,6 @@ For one step along `k`, the two blocks hold these parts of the 256 by 256 tile:
 
 The instruction descriptor says M = 256 and N = 256. The thread in block 0 passes descriptors with addresses in its own shared memory, and the tensor cores read the same addresses in block 1 for the other half of `A` and of `B`. Each SM computes its own 128 rows of sums, and for them it needs all 256 columns of `B`. Each SM therefore also reads the half of `B` that sits in the other SM. The PTX manual says where the sums go, rows 0 to 127 to block 0 and rows 128 to 255 to block 1, but it doesn't spell out how `A` and `B` are split. Kernel 20 gives correct results with the split in the table.
 
-The mbarriers count these arrivals:
-
-- `full[s]` in block 0 expects 2 arrivals. The copy warp of each block calls `arrive.expect_tx` on it with 32 KB, and TMA counts the 64 KB of both blocks down on it. Only block 0 issues products, so the `full[s]` of block 1 stays unused.
-- `empty[s]` and `tmem_full[a]` in each block expect 1 arrival, which comes from `tcgen05.commit` with `.multicast::cluster` and the mask `0b11`, where bit `r` stands for block `r`. The copy warp of each block then waits on its own `empty[s]`.
-- `tmem_empty[a]` in block 0 expects 8 arrivals, one from each of warps 0 to 3 in both blocks. The warps of block 1 arrive through the address that `mapa` gives.
-
 </details>
 
 Kernel 20 took 0.105 ms, which is 1,303 TFLOPS and about 5% faster than kernel 19 in the same session. At M = N = K = 8192, it is 10% faster.
@@ -981,25 +897,6 @@ if (piece == 0) {
 }
 ```
 
-<details markdown="1">
-<summary>The order of the stores and the flag</summary>
-
-Each warp has its own flag. Warp `w` of block `r` writes rows `32w` to `32w + 31` of the block's 128 rows, and the same warp of the other piece adds to the same rows. The two warps therefore only need to wait for each other. A split tile has 8 flags, for 4 warps in each of 2 blocks.
-
-Lane 0 of each warp of piece 0 raises its flag in three steps after its last store:
-
-1. `cp.async.bulk.wait_group 0` waits until all the TMA stores of the thread have written their sums to global memory. The `.read` version of kernel 19 would wait only until TMA had read the buffer.
-2. `fence.proxy.async` orders the writes of TMA, which go on TMA's own path, before the thread's next ordinary memory access.
-3. `st.release.gpu` sets the flag to 1. A store with `.release` makes every write that the thread ordered before it visible to any thread that reads the new value with an `.acquire` load. The `.gpu` part covers threads anywhere on the GPU, because the two pieces run on clusters that can be anywhere on the chip.
-
-Lane 0 of the same warp of piece 1 takes three steps before its first reduce-add:
-
-1. `ld.acquire.gpu` reads the flag until it is 1. The thread then sees every write that piece 0 ordered before it set the flag.
-2. The lane sets the flag back to 0 for the next launch, since no other thread reads it again in this launch.
-3. `fence.proxy.async` orders the load of the flag before the TMA reduce-adds that follow, which go on TMA's own path.
-
-</details>
-
 Kernel 21 took 0.098 ms, which is 1,401 TFLOPS and about 7% faster than kernel 20. Over five runs in the same session, kernel 21 averaged 0.0981 ms and cuBLAS averaged 0.0985 ms, which is 1,395 TFLOPS, so kernel 21 was 0.4% faster than cuBLAS.
 
 ### What changed
@@ -1019,7 +916,7 @@ A GEMM of kernel 21 takes about 97 microseconds, and the tensor cores of the bus
 The start is shorter because the blocks wait for each other once instead of twice, and because each thread finds its first tile faster:
 
 - Kernel 21 passed a cluster barrier before it allocated the tensor memory, and a second one after it. The first barrier makes sure that both blocks have set up their mbarriers before either block signals the other. The second hands the address of the allocated columns to every warp of both blocks.
-- Kernel 22 allocates all 512 columns of tensor memory, so the sums always start at column 0. No warp then needs to read the address. The product warp of each block allocates the tensor memory itself. The thread that issues the products is one of its lanes, so it can't start before the allocation is done.{% include components/sidenote.html id="sn-alloc" label="11" text="tcgen05.alloc.cta_group::2 is more than one instruction. The compiler turns it into an exchange between the two blocks. Block 0 finds free columns for both SMs, writes their address into block 1's shared memory, and arrives on a hidden mbarrier there, and block 1 waits on that mbarrier. I first put the allocation before the wait of the cluster barrier, and NVIDIA's checking tool, compute-sanitizer, reported that block 0 can read the hidden mbarrier while block 1's start-up code still sets it up. After the wait, both blocks have started, and the report is clean." %}
+- Kernel 22 allocates all 512 columns of tensor memory, so the sums always start at column 0. No warp then needs to read the address. The product warp of each block allocates the tensor memory itself. The thread that issues the products is one of its lanes, so it can't start before the allocation is done.{% include components/sidenote.html id="sn-alloc" label="11" text="With two blocks, tcgen05.alloc.cta_group::2 is an exchange between the blocks, in which block 0 finds free columns for both SMs and tells block 1 the address. It must therefore wait until both blocks have started, which is after the wait of the cluster barrier. NVIDIA's checking tool, compute-sanitizer, reported an error when the allocation came before the wait." %}
 - The copies go into shared memory and don't need the tensor memory. The copy warp therefore issues its first copies right after the barrier, while the product warp allocates.
 - `get_work`, the function that gives a thread its next tile, divided by the number of clusters and by the number of tiles in a row of `C`. The GPU has no instruction for integer division, so a division by a number that is unknown when the kernel is compiled becomes a sequence of instructions. In kernel 21, the divisions took about 100 instructions on each call. The program on the CPU now divides once for each GEMM and passes the results to the kernel.
 
@@ -1076,23 +973,6 @@ for (int c0 = 0; c0 < 256; c0 += 32) {
 __syncthreads();                       // the warps of this block are done
 if (warp == 0) tcgen05_dealloc(512);
 ```
-
-<details markdown="1">
-<summary>Division without a divide instruction, the relaxed barrier and the L2 policy</summary>
-
-The GPU has no instruction for integer division. In the machine code of kernel 21, a division by a number that is known only at run time takes about 20 instructions:
-
-1. `I2F.RP` turns the divisor into a float, and `MUFU.RCP` takes its reciprocal.
-2. `F2I` turns the reciprocal back into an integer, and multiplications with `IMAD.HI` refine it and give a first quotient.
-3. Two steps of compare and subtract correct the last error of the quotient.
-
-Kernel 22 only divides numbers below 2²⁰. For the tiles in row order, the program on the CPU passes `1 / d` as a float. The kernel computes `x / d` as `(int)((x + 0.5f) * inv_d)`, which is an addition, a multiplication and two conversions. The result is exact. With `x = q d + r` and `0 <= r < d`, the number `(x + 0.5) / d` lies at least `0.5 / d` above `q` and at least `0.5 / d` below `q + 1`. Rounding `1 / d` and the product to floats changes the value by at most about `x / d × 2⁻²³`. When `x` is below 2²⁰, the change is less than `1 / (8d)`, so the conversion still rounds down to `q`.
-
-By default, `barrier.cluster.arrive` makes the earlier writes of a thread visible to the threads that pass `barrier.cluster.wait`. With `.relaxed`, the arrival does nothing for the writes. The only writes that the other block needs before the barrier are the setups of the mbarriers. `fence.mbarrier_init.release.cluster` has already made them visible, so the threads that pass the wait still see them.
-
-`createpolicy.fractional.L2::evict_first.b64 policy, 1.0` makes a 64-bit policy for L2. The fraction is the share of the stored numbers that get the priority `evict_first`, and 1.0 gives it to all of them. The other priorities are `evict_normal`, `evict_last` and `evict_unchanged`. With `.L2::cache_hint`, the TMA store passes the policy along with its sums.
-
-</details>
 
 Kernel 22 took 0.094 ms, which is 1,460 TFLOPS. Over five runs in the same session, kernel 22 averaged 0.0924 ms, kernel 21 averaged 0.0961 ms and cuBLAS averaged 0.0958 ms, so kernel 22 was 3.9% faster than kernel 21 and 3.5% faster than cuBLAS.
 
