@@ -8,6 +8,9 @@ layout: default
     {{ page.author | default: site.author | escape }} ·
     <time datetime="{{ page.date | date: '%Y-%m-%d' }}">{{ page.date | date: "%-d %B %Y" }}</time>
   </div>
+  {%- if page.hero %}
+  {% include components/hero.html name=page.hero %}
+  {%- endif %}
   {{ content }}
   {% if page.tags.size > 0 %}
     <footer>{{ page.tags | join: " · " | escape }}</footer>

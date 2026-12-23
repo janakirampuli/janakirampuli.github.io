@@ -5,9 +5,10 @@ description: "Building an auth service on better-auth: user sessions, short-live
 date: 2026-07-25
 tags: ["auth", "backend", "systems"]
 published: true
+hero: auth
 ---
 
-I built our auth service on [better-auth](https://better-auth.com), which is a TypeScript auth library that we host ourselves. Users get sessions that are stored in our database, and services get short-lived signed tokens that other services verify without calling the auth service. This note gives the requirements, explains the concepts that I had to learn, and shows how better-auth covers each requirement.
+I built our auth service on [better-auth](https://better-auth.com), which is a TypeScript auth library that we host ourselves. Users get sessions that are stored in our database, and services get short-lived signed tokens that other services verify without calling the auth service. I'll go through the requirements and the concepts that I had to learn, and then show how better-auth covers each requirement.
 
 ## Contents
 
@@ -87,7 +88,7 @@ With sessions, the server creates a random session id and stores the session in 
 
 A JWT (JSON Web Token) is a signed token that contains claims, e.g., the user id, the active organization, the roles, and the expiry time. JWTs are stateless, which means that the server doesn't store them. Any service that has the public key can verify a JWT without calling the auth service. JWTs suit high traffic and service-to-service calls, because there is no shared session store and verification is a local signature check. Revocation isn't immediate, because a JWT stays valid until it expires and no service asks the auth service about it. So you keep the lifetime short, usually 10 to 15 minutes, and you issue a new JWT when the old one expires.
 
-A cookie is a way to carry a token, and it works with either approach. The web app keeps the token in a cookie with the httpOnly, Secure, and SameSite attributes, so JavaScript on the page can't read it. The httpOnly attribute stops a script that an attacker injected into the page from stealing the token, and the attack is called cross-site scripting (XSS). You still have to defend against cross-site request forgery (CSRF), in which another site makes the browser send a request with the user's cookie. Mobile calls and service-to-service calls send the same token in an `Authorization: Bearer` header.
+A cookie is a way to carry a token, and it works with either approach. The web app keeps the token in a cookie with the httpOnly, Secure, and SameSite attributes, so JavaScript on the page can't read it. An attack that injects a script into the page is called cross-site scripting (XSS), and the httpOnly attribute stops such a script from stealing the token. You still have to defend against cross-site request forgery (CSRF), in which another site makes the browser send a request with the user's cookie. Mobile calls and service-to-service calls send the same token in an `Authorization: Bearer` header.
 
 I use sessions for users, and I use JWTs for services and for calls between services.
 
@@ -99,7 +100,7 @@ A request that crosses a service boundary carries a short-lived JWT, and the rec
 
 ## better-auth
 
-I used [better-auth](https://better-auth.com) for the implementation. better-auth is a TypeScript auth library that you host yourself. It creates its tables in our database and runs in our backend, so all the user data stays with us. Vercel recently [acquired the team](https://vercel.com/blog/vercel-acquires-better-auth).
+I used [better-auth](https://better-auth.com) for the implementation. It creates its tables in our database and runs in our backend, so all the user data stays with us. Vercel recently [acquired the team](https://vercel.com/blog/vercel-acquires-better-auth).
 
 The core of better-auth provides email and password login and sessions, and every other feature is a plugin. Each plugin adds its own database schema, server routes, and client helper. The plugins that I used match the requirements almost one for one.
 
@@ -186,7 +187,7 @@ await authClient.organization.inviteMember({
 });
 ```
 
-The following code defines the permissions and the roles that use them.
+Here are the permissions and the roles that use them:
 
 ```ts
 import { createAccessControl } from "better-auth/plugins/access";
@@ -218,7 +219,7 @@ Then you pass the roles to the plugin. If you don't, the plugin uses its built-i
 organization({ ac, roles: { member, admin, owner } })
 ```
 
-A permission check then looks like the following code, and you don't need `if (user.role === "admin")` checks spread across the codebase.
+Here is a permission check, and with it you don't need `if (user.role === "admin")` checks spread across the codebase:
 
 ```ts
 const { success } = await auth.api.hasPermission({
@@ -267,7 +268,7 @@ The solution is to issue tokens in one place and verify them in every service, u
 - The auth service publishes the matching public keys at a JWKS endpoint. You point the other services at the endpoint, or you proxy the well-known path to it.
 - Each other service fetches the keys once, caches them, and verifies tokens locally. Verification is a signature check in memory, with no network call to the auth service.
 
-Local verification in another service looks like the following code.
+Here is local verification in another service:
 
 ```ts
 import { createRemoteJWKSet, jwtVerify } from "jose";

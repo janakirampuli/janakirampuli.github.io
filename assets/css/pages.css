@@ -168,6 +168,20 @@ html.dark-mode .timeline__logo[src$="heltar.png"] {
 }
 .byline { margin-bottom: 1.6rem; }
 .writing footer { margin: 3rem 0; }
+.hero { margin: 0 0 1.8rem; }
+.hero canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 760 / 300;
+}
+.hero--hover canvas, .hero--spins canvas {
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hero--spins canvas { cursor: grab; }
+.hero--spins.is-dragging canvas { cursor: grabbing; }
 #main_content .writing > p, #main_content .writing > :is(ul,ol) > li {
   font-size: 1rem;
   line-height: 1.65;

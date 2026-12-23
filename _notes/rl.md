@@ -4,6 +4,7 @@ title: "RL"
 date: 2026-03-26
 tags: ["rl"]
 published: false
+hero: rl
 code_copy: false
 ---
 

@@ -5,6 +5,7 @@ description: "How attention span, the two modes of thinking, chunking, neurotran
 date: 2026-03-15
 tags: ["learning", "thinking"]
 published: true
+hero: learning
 ---
 
 I have been thinking about learning, the brain, and how all of this relates to LLMs. I have also noticed significant changes in the way I read, learn, and focus. These changes are driven by AI-generated content, short-form media, and rapid context switching. So I want to explore what is actually going on inside the brain and how it relates to LLM thinking.

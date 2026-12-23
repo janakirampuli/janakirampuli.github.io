@@ -7,6 +7,7 @@ tags: ["gpu", "cuda", "hardware"]
 project: gpu-programming
 part: 1
 published: true
+hero: gpu
 extra_css:
   - /assets/css/transformer.css
   - /assets/css/gpu.css
@@ -103,7 +104,7 @@ The real work is much bigger than one value. The program `y = a·x + y` usually 
 
 The processor built so far is a simple version of a CPU, which is the main processor of a computer and runs the operating system and most programs. It works on one place at a time, and at each place it waits for `x` and `y` to arrive from memory before it can do the math.
 
-On a real chip the wait is much longer. For example, if each place waits 120 nanoseconds for memory, a list of a billion places takes 120 seconds. The math for a billion places is 2 billion operations, and one math unit at 2 GHz does them in 1 second.
+On a real chip the wait is much longer than the math. For example, a list of a billion places spends 120 seconds waiting for memory and 1 second on math.{% include components/sidenote.html id="sn-wait" label="4" text="The 120 seconds assume that each place waits 120 nanoseconds for memory. The math for a billion places is 2 billion operations, and one math unit at 2 GHz does them in 1 second." %}
 
 The result at one place doesn't depend on the results at other places, so a machine can work on many places at the same time. To do so, it needs three things:
 
@@ -137,9 +138,9 @@ Each read also takes a long time to arrive. The time from asking for a number to
 
 A read takes so long because of physics. At 2 GHz, one tick is half a nanosecond, and light moves only 15 cm in one tick. Electric signals in the wires of a chip move slower than light. The signals also pass through many stages of transistors on the way, and each stage takes one tick. A read has to go from the math unit to the memory and back through all of the stages.
 
-On a server with the EPYC 9654, a read from main memory takes about 120 nanoseconds, which is about 290 ticks at 2.4 GHz. During one latency, the memory could deliver 460.8 GB per second times 120 nanoseconds, which is about 55,000 bytes. To use all of its bandwidth, the chip has to keep about 55,000 bytes of reads on the way at all times.
+On a server with the EPYC 9654, a read from main memory takes about 120 nanoseconds, which is about 290 ticks at 2.4 GHz. During one latency, the memory could deliver about 55,000 bytes, which is its bandwidth times its latency. To use all of its bandwidth, the chip has to keep about 55,000 bytes of reads on the way at all times.
 
-A program that works on one place of `y = a·x + y` at a time asks for 8 bytes, two 32-bit numbers, and then waits. The 8 bytes are 0.014% of 55,000 bytes, so the program uses 0.014% of the bandwidth. To use all of the bandwidth, the chip needs about 6,900 such reads on the way at the same time.
+A program that works on one place of `y = a·x + y` at a time asks for 8 bytes, two 32-bit numbers, and then waits, so it uses only 0.014% of the bandwidth. To use all of the bandwidth, the chip needs about 6,900 such reads on the way at the same time.
 
 ## How a CPU handles latency
 
@@ -166,17 +167,17 @@ A throughput chip can follow two rules:
 
 A GPU is a chip built with both rules. The rest of this note uses the NVIDIA H100 GPU as the example.
 
-The H100 has 16,896 math units for 32-bit numbers, and NVIDIA calls them FP32 cores. Each one does a multiplication and an addition on every tick, and the chip runs at 1.98 billion ticks per second. The H100 does about 67 trillion operations per second, which is about 9 times the EPYC 9654.{% include components/sidenote.html id="sn-power" label="4" text="The 67 trillion assumes that the chip runs at its highest clock the whole time. The H100 may use at most 700 W. A program with heavy math can reach that limit, and the chip then lowers its clock. The power also depends on the numbers, because every transistor that switches between 0 and 1 uses a little energy. [Horace He](https://www.thonking.ai/p/strangely-matrix-multiplications) ran the same large calculation on an A100, the GPU before the H100, once with all zeros and once with random numbers. With zeros, the chip kept a higher clock, and the calculation ran about 15% faster." %}
+The H100 has 16,896 math units for 32-bit numbers, and NVIDIA calls them FP32 cores. Each one does a multiplication and an addition on every tick, and the chip runs at 1.98 billion ticks per second. The H100 does about 67 trillion operations per second, which is about 9 times the EPYC 9654.{% include components/sidenote.html id="sn-power" label="5" text="The 67 trillion assumes that the chip runs at its highest clock the whole time. The H100 may use at most 700 W. A program with heavy math can reach that limit, and the chip then lowers its clock. The power also depends on the numbers, because every transistor that switches between 0 and 1 uses a little energy. [Horace He](https://www.thonking.ai/p/strangely-matrix-multiplications) ran the same large calculation on an A100, the GPU before the H100, once with all zeros and once with random numbers. With zeros, the chip kept a higher clock, and the calculation ran about 15% faster." %}
 
-The H100 also has much more bandwidth. Its memory is called HBM (high bandwidth memory), and it reads 3.35 TB per second, which is about 840 billion 32-bit numbers. The H100 needs 80 operations per number, close to the 64 of the EPYC 9654.{% include components/sidenote.html id="sn-balance" label="5" text="Designers keep the math and the bandwidth of a chip in about the same ratio, because extra math that always waits on memory is wasted area. The GPU has many times more of both, so programs that run at the speed of memory also run many times faster on it." %}
+The H100 also has much more bandwidth. Its memory is called HBM (high bandwidth memory), and it reads 3.35 TB per second, which is about 840 billion 32-bit numbers. The H100 needs 80 operations per number, close to the 64 of the EPYC 9654.{% include components/sidenote.html id="sn-balance" label="6" text="Designers keep the math and the bandwidth of a chip in about the same ratio, because extra math that always waits on memory is wasted area. The GPU has many times more of both, so programs that run at the speed of memory also run many times faster on it." %}
 
-The latency of the H100 is longer than the CPU's. A read from HBM takes about 650 ticks, which is about 370 nanoseconds. To use all of its bandwidth, the H100 needs 3.35 TB per second times 370 nanoseconds of reads on the way, which is about 1.2 MB. With 32-bit numbers, one place of `y = a·x + y` reads 8 bytes, so the H100 needs about 150,000 reads on the way at the same time.
+The latency of the H100 is longer than the CPU's. A read from HBM takes about 650 ticks, which is about 370 nanoseconds. To use all of its bandwidth, the H100 needs about 1.2 MB of reads on the way, which is again its bandwidth times its latency. With 32-bit numbers, one place of `y = a·x + y` reads 8 bytes, so the H100 needs about 150,000 reads on the way at the same time.
 
 ## Switching between threads
 
 To keep 150,000 reads on the way, the chip needs more than 150,000 threads, and it must switch between them at no cost. A GPU therefore keeps the registers of every thread on the chip at all times. A part of the chip called the scheduler then picks, on each tick, one thread that isn't waiting for data and runs its next instruction.
 
-The diagram shows one scheduler and a few threads. Each thread runs a few math instructions and then starts a read, and it then waits 20 ticks for its data. A real read takes about 650 ticks, so a real chip needs many more threads than the diagram shows.
+In the diagram, one scheduler runs a few threads. Each thread runs a few math instructions and then starts a read, and it then waits 20 ticks for its data. A real read takes about 650 ticks, so a real chip needs many more threads.
 
 {% include components/gpu.html diagram="threads" threads="2" math="2" %}
 
@@ -184,13 +185,13 @@ With a few threads, the scheduler has nothing to run on most ticks. With more th
 
 A thread can also hide part of a wait on its own, as long as its next instructions don't need the number that it waits for. For example, a thread that needs 4 numbers from memory can start all 4 reads one after another and then wait once, instead of waiting 4 times. Math needs the same care. A math unit can start a new multiplication on every tick, but each result is ready only a few ticks after it starts. Independent instructions that one thread keeps on the way at the same time are called instruction-level parallelism. A GPU hides latency in both ways, with many threads and with independent work inside each thread.
 
-The H100 can keep 270,336 threads on the chip at the same time, which is more than the 150,000 that it needs. It has 33 MB of registers to hold their numbers.{% include components/sidenote.html id="sn-registers" label="6" text="A read needs a register to put its result in, so the registers also limit how many reads can be on the way. The H100's 33 MB of registers can hold many times the 1.2 MB that its memory needs on the way. The registers are one more level of storage that hides the latency." %}
+The H100 can keep 270,336 threads on the chip at the same time, which is more than the 150,000 that it needs. It has 33 MB of registers to hold their numbers.{% include components/sidenote.html id="sn-registers" label="7" text="A read needs a register to put its result in, so the registers also limit how many reads can be on the way. The H100's 33 MB of registers can hold many times the 1.2 MB that its memory needs on the way. The registers are one more level of storage that hides the latency." %}
 
 ## Warps
 
 Before a thread can run an instruction, the chip has to fetch the instruction from memory and decode it, which means working out what the instruction asks for. Fetching and decoding take circuits and power. On a throughput chip, most threads run the same program on different numbers, so many threads need the same instruction at the same time.
 
-The H100 therefore groups its threads in sets of 32, and each set is called a warp. The chip fetches and decodes one instruction for the whole warp, and all 32 threads run it at the same time, each on its own numbers. The scheduler picks a warp, not a single thread, on each tick.{% include components/sidenote.html id="sn-diverge" label="7" text="The threads of a warp share one instruction, so they must also follow the same path through the program. When some threads of a warp take one side of an `if` and others take the other side, the warp runs both sides one after the other. The threads that didn't take a side sit idle while that side runs." %}
+The H100 therefore groups its threads in sets of 32, and each set is called a warp. The chip fetches and decodes one instruction for the whole warp, and all 32 threads run it at the same time, each on its own numbers. The scheduler picks a warp, not a single thread, on each tick.{% include components/sidenote.html id="sn-diverge" label="8" text="The threads of a warp share one instruction, so they must also follow the same path through the program. When some threads of a warp take one side of an `if` and others take the other side, the warp runs both sides one after the other. The threads that didn't take a side sit idle while that side runs." %}
 
 The scheduler from the last diagram works the same way with warps. Each row is then a warp of 32 threads, and each instruction runs on 32 numbers at once.
 
@@ -205,7 +206,7 @@ Memory doesn't send single numbers. The memory system moves data in pieces of 32
 
 [![Two warps reading memory. When 32 threads read 32 neighboring numbers, the warp moves 4 sectors of 8 numbers and uses all of them. When 32 threads read numbers that sit far apart, each thread's number is in its own sector, so the warp moves 32 sectors and uses one number from each]({{ '/assets/images/gpu-coalescing.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/gpu-coalescing.svg' | relative_url }})
 
-Reads in which the threads of a warp use neighboring addresses are called coalesced. A program should therefore give neighboring threads neighboring numbers.{% include components/sidenote.html id="sn-dram" label="8" text="HBM adds a second reason. Its bits sit in rows of a grid, and a read first copies a whole row into a buffer at the edge of the grid. Further reads from the same row come from the buffer. A read from another row has to open that row first, which takes longer. Neighboring addresses sit in the same row, so they are cheaper to read." %}
+Reads in which the threads of a warp use neighboring addresses are called coalesced. A program should therefore give neighboring threads neighboring numbers.{% include components/sidenote.html id="sn-dram" label="9" text="HBM adds a second reason. Its bits sit in rows of a grid, and a read first copies a whole row into a buffer at the edge of the grid. Further reads from the same row come from the buffer. A read from another row has to open that row first, which takes longer. Neighboring addresses sit in the same row, so they are cheaper to read." %}
 
 ## SMs
 
@@ -259,7 +260,7 @@ The CPU and the GPU also work at the same time. When the CPU starts a kernel, it
 
 ## Levels of memory
 
-A throughput chip still uses caches, because a read from a cache needs less bandwidth from HBM. Each SM of the H100 has an L1 cache, and all the SMs share one larger cache in the middle of the chip, which is called the L2 cache.{% include components/sidenote.html id="sn-l2" label="9" text="The L2 cache of the H100 is split into two halves, and each SM connects directly to only one of them. Reads from the other half go through a connection across the chip." %}
+A throughput chip still uses caches, because a read from a cache needs less bandwidth from HBM. Each SM of the H100 has an L1 cache, and all the SMs share one larger cache in the middle of the chip, which is called the L2 cache.{% include components/sidenote.html id="sn-l2" label="10" text="The L2 cache of the H100 is split into two halves, and each SM connects directly to only one of them. Reads from the other half go through a connection across the chip." %}
 
 The L1 cache and shared memory are the same storage on the chip. Each SM has 256 KB of fast storage, and a kernel can set up to 228 KB of it as shared memory, while the rest works as the L1 cache. A kernel that uses more shared memory leaves less room for the L1 cache. The two parts differ in who decides what they keep:
 
@@ -287,9 +288,9 @@ The amount of math per number depends on the problem, and for most problems it d
 
 Matrix multiplication is different, because each number is used many times. To multiply two matrices of size $n$ by $n$, the chip reads $2n^2$ numbers and does $2n^3$ operations, because each output is a sum of $n$ products. Each number is used $n$ times, which gives $n$ operations per number. A bigger matrix gives more math per number.
 
-Neural networks are mostly matrix multiplications, so NVIDIA added math units that do only matrix multiplication, called tensor cores. A tensor core does a small matrix multiply in one step, and each SM has 4 of them, one in each quarter. With bf16 numbers, which is a 16-bit number format that takes 2 bytes, the H100's tensor cores do 989 trillion operations per second.{% include components/sidenote.html id="sn-matmul" label="10" text="Matrix multiplication is one of the few common problems with enough math per number to keep a GPU's math units busy. Hardware for it can run at full speed, while faster hardware for `y = a·x + y` would only wait longer on memory." %}
+Neural networks are mostly matrix multiplications, so NVIDIA added math units that do only matrix multiplication, called tensor cores. A tensor core does a small matrix multiply in one step, and each SM has 4 of them, one in each quarter. With bf16 numbers, which is a 16-bit number format that takes 2 bytes, the H100's tensor cores do 989 trillion operations per second.{% include components/sidenote.html id="sn-matmul" label="11" text="Matrix multiplication is one of the few common problems with enough math per number to keep a GPU's math units busy. Hardware for it can run at full speed, while faster hardware for `y = a·x + y` would only wait longer on memory." %}
 
-The tensor cores need much more math per number than the FP32 cores. With bf16 numbers from HBM, they need about 590 operations per number, so a matrix multiply needs a size of about 590 to keep them busy. The gap also grows with each new generation of GPUs. From the V100 in 2017 to the H100 in 2022, the speed of the tensor cores grew about 8 times, from 125 to 989 trillion operations per second. In the same years, the bandwidth of HBM grew about 3.7 times, from 0.9 to 3.35 TB per second.
+The tensor cores need much more math per number than the FP32 cores. With bf16 numbers from HBM, they need about 590 operations per number, so a matrix multiply needs a size of about 590 to keep them busy. The gap also grows with each new generation of GPUs. From the V100 in 2017 to the H100 in 2022, the speed of the tensor cores grew about 8 times, while the bandwidth of HBM grew about 3.7 times.{% include components/sidenote.html id="sn-growth" label="12" text="The tensor cores went from 125 to 989 trillion operations per second, and HBM went from 0.9 to 3.35 TB per second." %}
 
 The diagram starts with tensor cores and a size of 256. You can change the problem, the math units and the level of memory that the numbers come from.
 
@@ -315,7 +316,7 @@ A cluster is one more level between the block and the grid, and a grid is then m
 
 ## Overview
 
-The diagram puts the parts of this note together.
+Here are the parts of the H100 from this note, put together:
 
 [![The parts of the H100. One SM has 4 quarters, each with a warp scheduler, 32 FP32 cores, a tensor core and 64 KB of registers, plus load and store units, special function units, 256 KB of shared memory and L1 cache, and the TMA. The SMs sit in 8 GPCs, 132 in all. The L2 cache has two halves, and HBM sits below. NVLink goes to other GPUs and PCIe to the CPU. A kernel splits into a grid, clusters, blocks, warps and threads]({{ '/assets/images/gpu-overview.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/gpu-overview.svg' | relative_url }})
 
@@ -335,7 +336,7 @@ The work splits the other way, from the top down:
 
 ## What happens when the CPU starts a kernel
 
-The parts from the earlier sections work in a fixed order when the CPU starts a kernel. The diagram follows one kernel from the CPU down to a single thread, on a small made up chip with 4 SMs that each hold 256 threads. The kernel runs `y = a·x + y` on lists of 1,280 places, as a grid of 10 blocks with 128 threads each. You can step through the launch.
+The parts from the earlier sections work in a fixed order when the CPU starts a kernel. Here is one kernel, followed from the CPU down to a single thread, on a small chip made up for this note with 4 SMs that each hold 256 threads. The kernel runs `y = a·x + y` on lists of 1,280 places, as a grid of 10 blocks with 128 threads each. You can step through the launch.
 
 {% include components/gpu.html diagram="launch" %}
 
@@ -350,11 +351,11 @@ The CPU puts the command in a stream, which is a queue in memory that the GPU re
 ### On the GPU
 
 The GPU reads the next command from the stream and passes the grid to the work distributor. The work distributor is the part of the GPU that holds the grids that are ready to run, and it hands out their blocks to the SMs.
-The work distributor sends a block to an SM only when the SM has room for the whole block. The SM needs enough free places for threads, enough free registers and enough free shared memory, and an SM of the H100 holds at most 32 blocks. If one block needs more than a whole SM has, the kernel fails to start. For a cluster, the GPU places all the blocks of the cluster at the same time, on SMs of one GPC. NVIDIA doesn't publish the order in which the blocks go to the SMs, so a kernel must give the right result in any order.{% include components/sidenote.html id="sn-deadlock" label="11" text="A block that waits for another block of the same grid can wait forever. When the grid is larger than one wave, the work distributor may not start the other block until a running block finishes and frees its space, and the waiting block never finishes. Clusters are the one exception, because the GPU starts all the blocks of a cluster at the same time, so the blocks of a cluster can wait for each other." %}
+The work distributor sends a block to an SM only when the SM has room for the whole block. The SM needs enough free places for threads, enough free registers and enough free shared memory, and an SM of the H100 holds at most 32 blocks. If one block needs more than a whole SM has, the kernel fails to start. For a cluster, the GPU places all the blocks of the cluster at the same time, on SMs of one GPC. NVIDIA doesn't publish the order in which the blocks go to the SMs, so a kernel must give the right result in any order.{% include components/sidenote.html id="sn-deadlock" label="13" text="A block that waits for another block of the same grid can wait forever. When the grid is larger than one wave, the work distributor may not start the other block until a running block finishes and frees its space, and the waiting block never finishes. Clusters are the one exception, because the GPU starts all the blocks of a cluster at the same time, so the blocks of a cluster can wait for each other." %}
 
 ### Inside an SM
 
-When a block arrives, the SM reserves registers for each of its threads and reserves the shared memory of the block. The space stays reserved until the whole block has finished. The SM then splits the block into warps. The first warp holds threads 0 to 31, and the second warp holds threads 32 to 63, and so on. Each warp goes to one quarter of the SM, and the diagram shows one possible placement. The input values of the kernel sit in a small memory called constant memory, which every thread can read.
+When a block arrives, the SM reserves registers for each of its threads and reserves the shared memory of the block. The space stays reserved until the whole block has finished. The SM then splits the block into warps. The first warp holds threads 0 to 31, and the second warp holds threads 32 to 63, and so on. Each warp goes to one quarter of the SM, and the diagram uses one possible placement. The input values of the kernel sit in a small memory called constant memory, which every thread can read.
 
 On each tick, the scheduler of each quarter picks a warp that is ready and runs its next instruction for all 32 threads. A warp is ready when the numbers that its next instruction needs have arrived. A warp isn't ready while it waits for a read from memory, or while it waits for the other warps of its block at a barrier, which is a point in the program where the threads of a block wait for each other. The switch from one warp to another costs nothing, because the registers of every warp stay on the chip, as the section on [switching between threads](#switching-between-threads) described.
 

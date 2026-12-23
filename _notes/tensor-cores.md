@@ -7,12 +7,13 @@ tags: ["gpu", "cuda", "matmul", "tensor cores"]
 project: gpu-programming
 part: 3
 published: true
+hero: tensor-cores
 extra_css:
   - /assets/css/transformer.css
   - /assets/css/gpu.css
 ---
 
-The [previous note]({{ '/notes/cuda-matmul.html' | relative_url }}) multiplied matrices on the FP32 cores of a B200, with kernels 1 to 11. This note uses the tensor cores, which are math units built for matrix multiplication.
+The [previous note]({{ '/notes/cuda-matmul.html' | relative_url }}) multiplied matrices on the FP32 cores of a B200, with kernels 1 to 11. The kernels here use the tensor cores, which are math units built for matrix multiplication.
 
 ## Contents
 
@@ -50,7 +51,7 @@ Each SM of the B200 has 4 tensor cores, one for each quarter of the SM. With 16-
 - The 32 threads of the warp issue the instruction together, and the tensor core computes one small matrix product for the warp.
 - No thread holds a whole matrix. Each thread holds a few numbers of each matrix in its registers.
 
-In this note, a thread's place in its warp, from 0 to 31, is called its lane.
+A thread's place in its warp, from 0 to 31, is called its lane.
 
 ## Number formats
 
@@ -62,11 +63,11 @@ A floating point number is a number in scientific notation, written in base 2. F
 - The exponent bits give the power of 2, for example 2² for 6. More exponent bits reach larger and smaller numbers, so they set the range of the format.
 - The mantissa bits give the digits, for example 1.5 for 6. More mantissa bits split the gap between two powers of 2 into finer steps, so they set the precision.
 
-A format with a fixed number of bits has to choose how many go to the exponent and how many to the mantissa, so it trades range against precision. The picture shows the split in each format.
+A format with a fixed number of bits has to choose how many go to the exponent and how many to the mantissa, so it trades range against precision. Here is the split in each format:
 
 [![The bits of each format. FP32 has 1 sign bit, 8 exponent bits and 23 mantissa bits, and its largest number is about 3.4 × 10³⁸. BF16 has 1, 8 and 7, which are the first 16 bits of FP32, so its largest number is the same. FP16 has 1, 5 and 10 and stops at 65,504. FP8 E4M3 has 1, 4 and 3 and stops at 448. FP4 E2M1 has 1, 2 and 1 and stops at 6]({{ '/assets/images/tc-formats.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/tc-formats.svg' | relative_url }})
 
-The V100 used FP16. Its 5 exponent bits reach only from about 6 × 10⁻⁸ to 65,504, and the gradients in training are often smaller than that. Training in FP16 therefore needed loss scaling, where the program multiplies the loss by a large factor and divides the gradients by it again later. BF16, which came with the A100, keeps the 8 exponent bits of FP32 and gives up mantissa bits instead. It covers the same range as FP32, so training in BF16 needs no loss scaling, and BF16 is now the usual 16-bit format for training.
+The V100 used FP16. Its 5 exponent bits give it a narrow range, and the gradients in training are often too small for it. Training in FP16 therefore needed loss scaling, where the program multiplies the loss by a large factor and divides the gradients by it again later. BF16, which came with the A100, keeps the 8 exponent bits of FP32 and gives up mantissa bits instead. It covers the same range as FP32, so training in BF16 needs no loss scaling, and BF16 is now the usual 16-bit format for training.
 
 With 8 or 4 bits, no split gives enough range and enough precision, so the program stores a scale with the numbers. It divides the numbers by the scale before it rounds them, so that the largest one lands near the top of the format's range. After the product, it multiplies the results by the scale again. FP4 has only 15 different values, so small blocks of 16 or 32 numbers each get their own scale. The tensor cores of the B200 apply the block scales themselves during the product.{% include components/sidenote.html id="sn-nvfp4" label="1" text="MXFP4, from the Open Compute Project, gives each block of 32 numbers an 8-bit scale that is a power of 2. NVFP4, from NVIDIA, gives each block of 16 numbers an FP8 E4M3 scale, plus one FP32 scale for the whole matrix, and it rounds the numbers more closely for about a quarter of a bit more per number. NVIDIA's [introduction to NVFP4](https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/) explains both scales and compares the two formats." %}
 
@@ -114,7 +115,7 @@ mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32   D, A, B, C
 - `.row.col` says that each lane's part of `A` runs along a row and its part of `B` along a column, which is the only order this size allows.
 - `.f32.bf16.bf16.f32` gives the formats of `D`, `A`, `B` and `C`, so `A` and `B` are BF16, and `C` and `D` are FP32.
 
-Each lane of the warp holds a fixed part of each matrix, which NVIDIA calls the lane's fragment. The picture shows the layout. The lanes come in 8 groups of 4, and the 4 lanes of a group split two rows of `A` and `C` between them. In all, each lane holds 8 numbers of `A`, 4 of `B` and 4 of `C`.
+Each lane of the warp holds a fixed part of each matrix, which NVIDIA calls the lane's fragment. The lanes come in 8 groups of 4, and the 4 lanes of a group split two rows of `A` and `C` between them. In all, each lane holds 8 numbers of `A`, 4 of `B` and 4 of `C`.
 
 [![Which lane holds which number in mma.m16n8k16. In A, lane 0 holds columns 0, 1, 8 and 9 of rows 0 and 8. In B, lane 0 holds rows 0, 1, 8 and 9 of column 0. In C, lane 0 holds columns 0 and 1 of rows 0 and 8. Each 32-bit register holds 2 neighboring numbers along k]({{ '/assets/images/tc-fragments.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/tc-fragments.svg' | relative_url }})
 
@@ -215,7 +216,7 @@ Kernel 12 loads its numbers from global memory in small scattered pieces, and ev
 
 ### ldmatrix
 
-After the copies, each warp still has to move its fragments from shared memory into registers. With one 2-byte load at a time, as in kernel 12, a lane would need 12 loads for each `mma`. The `ldmatrix` instruction does the work in one go. It reads up to four 8 by 8 squares of shared memory and hands every lane its numbers in the fragment layout of `mma`. The steps below go through one load of an `A` fragment and one load of two `B` fragments.
+After the copies, each warp still has to move its fragments from shared memory into registers. With one 2-byte load at a time, as in kernel 12, a lane would need 12 loads for each `mma`. The `ldmatrix` instruction does the work in one go. It reads up to four 8 by 8 squares of shared memory and hands every lane its numbers in the fragment layout of `mma`. Here is one load of an `A` fragment and one load of two `B` fragments:
 
 <div class="ia-stepper" data-stepper>
   <div class="ia-stepper__controls"></div>
@@ -509,7 +510,7 @@ Kernel 16 took 0.31 ms, which is 449.3 TFLOPS and 1.48 times faster than kernel 
 - Most of the gain comes from the longer tiles. A warp runs 4 times as many `mma` between two barriers, so it waits at a barrier less often for each `mma`.
 - Each thread needs 97 registers instead of 118.
 - The tensor cores are busy 82% of the time, and a warp most often waits because the tensor cores are busy with the `mma` of other warps.
-- Even so, kernel 16 reaches only a fifth of the listed speed. Busy doesn't mean full speed here. With `mma.sync` and its small 16 by 8 by 16 products, the tensor cores of the B200 would reach only about a quarter of their listed speed even if they were busy all the time.
+- Even so, kernel 16 reaches only a fifth of the listed speed, because with `mma.sync` and its small 16 by 8 by 16 products, the tensor cores of the B200 would reach only about a quarter of their listed speed even if they were busy all the time.
 
 ## Kernel 17: tcgen05 and tensor memory
 
@@ -607,7 +608,7 @@ Kernel 17 took 0.16 ms, which is 863.2 TFLOPS and 1.92 times faster than kernel 
 
 ## Kernel 18: a persistent kernel with warp roles
 
-In kernel 17, each block computes one tile of `C` and then exits, so every block starts with empty buffers. The tensor cores are idle at the start of each block, while the first tiles of `A` and `B` travel, and at its end, while the warps copy the sums out of tensor memory. Kernel 18 launches one block for each SM, 148 blocks in all, and each block stays on its SM and computes many tiles of `C`, one after another. A kernel whose blocks stay on their SMs and loop over the tiles is called a persistent kernel.
+In kernel 17, each block computes one tile of `C` and then exits, so every block starts with empty buffers, and the tensor cores sit idle at its start and at its end. Kernel 18 launches one block for each SM, 148 blocks in all, and each block stays on its SM and computes many tiles of `C`, one after another. A kernel whose blocks stay on their SMs and loop over the tiles is called a persistent kernel.
 
 A block can only hide the gap at the start of a tile of `C` if the copies for its next tile of `C` run at the same time as the write-out of its current one. Kernel 18 therefore gives its warps separate jobs, which is called warp specialization:
 
@@ -756,7 +757,7 @@ Kernel 19 took 0.109 ms, which is 1,260 TFLOPS and 1.11 times faster than kernel
 
 ## Kernel 20: two SMs share a tile
 
-In kernel 19, each SM copies its own tiles of `A` and `B` for each step of `k`, which is 16 KB of `A` and 32 KB of `B`. Two SMs whose tiles of `C` sit in the same columns copy the same tile of `B`, so many bytes of `B` go from L2 into more than one SM. Kernel 19 reads 1.61 GB from L2 into the SMs, while cuBLAS reads 1.07 GB.
+In kernel 19, each SM copies its own tiles of `A` and `B` for each step of `k`, which is 16 KB of `A` and 32 KB of `B`. Two SMs whose tiles of `C` sit in the same columns copy the same tile of `B`, so many bytes of `B` go from L2 into more than one SM.
 
 On Blackwell, two SMs can work on one product together. A cluster is a group of blocks that the GPU runs at the same time on nearby SMs, and the blocks of a cluster can read each other's shared memory and signal each other's mbarriers. Kernel 20 launches its 148 blocks in clusters of 2, one block on each SM, and each cluster computes a 256 by 256 tile of `C`:
 
@@ -858,7 +859,7 @@ Kernel 20 took 0.105 ms, which is 1,303 TFLOPS and about 5% faster than kernel 1
 
 ## Kernel 21: splitting the last round
 
-Kernel 20 has 256 tiles of `C` for 74 clusters, which is 3 rounds of 74 tiles and 34 tiles left over. In the fourth round, 34 clusters compute a tile while the other 40 sit idle, and the GEMM ends only when those 34 tiles are done. cuBLAS runs the same 256 by 256 tiles and has the same idle round.
+Kernel 20 has 256 tiles of `C` for 74 clusters, so 34 tiles are left over after 3 full rounds. In the fourth round, 34 clusters compute a tile while the other 40 sit idle, and the GEMM ends only when those 34 tiles are done. cuBLAS runs the same 256 by 256 tiles and has the same idle round.
 
 Kernel 21 cuts each of the 34 tiles of the last round into two pieces along `k`, which run on two clusters:
 
@@ -903,13 +904,13 @@ Kernel 21 took 0.098 ms, which is 1,401 TFLOPS and about 7% faster than kernel 2
 
 - The idle round is gone, but the gain is smaller than the 9% of work that the busiest cluster no longer does.
 - The gain is smaller because of power. The B200's power limit is 1,000 W, and the GEMMs here draw about 985 W. The GPU keeps lowering its clock to stay under the limit. When 40 clusters sit idle in the last round, the GPU draws less and the clock rises. The busy clusters then finish sooner, so the idle round cost less than it seemed.{% include components/sidenote.html id="sn-power" label="10" text="To see this, I read the GPU's energy counter with NVIDIA's NVML library before and after 40,000 GEMMs in a row. Every kernel drew about 980 to 990 W, and kernel 21 and cuBLAS used about the same energy, 99 to 101 mJ for each GEMM. At the power limit, the time of a GEMM is its energy divided by the power, so a kernel gets faster only by using less energy." %}
-- Power also explains the cost of the stores that kernel 19 couldn't find. In a version of kernel 21 that fills the buffers but sends no TMA stores, a step takes almost the same number of cycles, but the clock is about 7% higher. The TMA stores use energy, so the GPU runs at a lower clock. The number of cycles in the loop barely changes.
+- Power also explains the cost of the stores that kernel 19 couldn't find. In a version of kernel 21 that fills the buffers but sends no TMA stores, a step takes almost the same number of cycles, but the clock is about 7% higher. The TMA stores use energy, so the GPU runs at a lower clock.
 - For the same reason, a shorter loop in the product warp didn't change the time. With a running buffer index and descriptors that it only adds offsets to, the warp gets through a step in 493 cycles instead of 568, but the tensor cores then draw more power and the clock drops.
 - At M = N = K = 8192, `A` and `B` don't fit in L2 together, and in row order every round of 74 tiles reads all of `B` from memory again. Kernel 21 therefore takes the tiles in bands of 8 rows of tiles, column by column, when `A` and `B` don't fit in L2. The bands make kernel 21 8% faster at 8192, but cuBLAS is still 2 to 8% faster there, depending on the session.
 
 ## Kernel 22: a shorter start and end
 
-A GEMM of kernel 21 takes about 97 microseconds, and the tensor cores of the busiest cluster compute products for about 84 of them. The other 13 microseconds or so pass before the first product, after the last product, and in the pause between two GEMMs, when the GPU finishes one launch and starts the next. Kernel 22 runs the same products as kernel 21 and shortens the time around them.
+A GEMM of kernel 21 takes about 97 microseconds. On the busiest cluster, about 13 of those microseconds pass before the first product, after the last product, and in the pause between two GEMMs, when the GPU finishes one launch and starts the next. Kernel 22 runs the same products as kernel 21 and shortens the time around them.
 
 [![One GEMM on the busiest cluster in kernel 21 and in kernel 22, as a start, the products, an end and a pause before the next GEMM. In kernel 21, the start takes 3.2 microseconds, with a cluster barrier, the allocation of tensor memory, a second cluster barrier and then the first copies. The products are 232 steps along k. The end takes 7.8 microseconds, with the write-out of the last tile and a third cluster barrier. In kernel 22, the start takes 2.1 microseconds, with one cluster barrier and then the first copies, and the allocation runs at the same time. The products are 224 steps. The end takes 4.8 microseconds, and each TMA store of the last write-out has its own buffer. The pause is 2.1 microseconds in both]({{ '/assets/images/tc-launch.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/tc-launch.svg' | relative_url }})
 
@@ -926,7 +927,7 @@ The end is shorter because the last tile of a cluster is written out faster, and
 - After the last product of a cluster, the buffers of `A` and `B` are free. In the last write-out, each TMA store gets its own 4 KB there, and the warp doesn't wait.
 - Kernel 21 ended with a third cluster barrier, so that no block exits while the other block still signals its mbarriers. In kernel 22, warps 0 to 3 arrive on `tmem_empty[a]` only if a later tile uses set `a` again. A block then never signals the other block after the last product, and each block frees its tensor memory and exits when its own warps are done.
 
-The pieces of the split tiles also move. The code calls each tile or piece that a cluster computes an item of the cluster. In kernel 21 the pieces ran last on their clusters, and piece 0 had fewer steps than piece 1 so that its stores were done in time. In kernel 22, piece 0 is the first item of its cluster, and piece 1 is the second item of its cluster, after one whole tile. Piece 0 has stored its sums long before piece 1 adds to them, so both pieces can have 32 steps, and the busiest cluster does 224 steps instead of 232.
+The pieces of the split tiles also move. Let's call each tile or piece that a cluster computes an item of the cluster. In kernel 21 the pieces ran last on their clusters, and piece 0 had fewer steps than piece 1 so that its stores were done in time. In kernel 22, piece 0 is the first item of its cluster, and piece 1 is the second item of its cluster, after one whole tile. Piece 0 has stored its sums long before piece 1 adds to them, so both pieces can have 32 steps, and the busiest cluster does 224 steps instead of 232.
 
 [![The order of the tiles and the pieces on a cluster. In kernel 21, 34 clusters compute 3 tiles and then piece 0, 6/16 of the steps, and 34 clusters compute 3 tiles and then piece 1, 10/16 of the steps. In kernel 22, 34 clusters compute piece 0 first, 8/16 of the steps, and then 3 tiles. 34 clusters compute one tile, then piece 1, 8/16 of the steps, then 2 tiles. 6 clusters compute 3 tiles. The GEMM ends after 3 tiles and 8/16 of a tile instead of 3 tiles and 10/16]({{ '/assets/images/tc-pieces.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/tc-pieces.svg' | relative_url }})
 

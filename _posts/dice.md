@@ -6,6 +6,7 @@ tags: ["poem"]
 author: "Charles Bukowski"
 date: 2025-04-17
 published: true
+hero: dice
 ---
 <pre class="poem">
 Roll the Dice

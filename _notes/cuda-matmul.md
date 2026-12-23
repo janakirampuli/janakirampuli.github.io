@@ -7,6 +7,7 @@ tags: ["gpu", "cuda", "matmul"]
 project: gpu-programming
 part: 2
 published: true
+hero: matmul
 extra_css:
   - /assets/css/transformer.css
   - /assets/css/gpu.css
@@ -142,7 +143,7 @@ The kernels in this note run on an NVIDIA B200 with 192 GB of memory.
 | L2 cache | 126.5 MB |
 | Shared memory per SM | Up to 228 KB |
 
-The number of floating point operations (FLOPs) that a kernel does for each byte it moves to or from HBM is called its arithmetic intensity. A kernel with a low arithmetic intensity waits on HBM, so its best speed is 7,672 GB per second times its FLOPs per byte. A kernel with a high arithmetic intensity waits on the FP32 cores instead, and its best speed is 74.45 TFLOPS, which means 74.45 trillion FLOPs per second. The two limits meet at 74.45 TFLOPS ÷ 7,672 GB per second = 9.7 FLOPs per byte, which is called the ridge point. A 32-bit number is 4 bytes, so a kernel needs about 39 operations for each number that it moves to keep the FP32 cores busy.
+The number of floating point operations (FLOPs) that a kernel does for each byte it moves to or from HBM is called its arithmetic intensity. A kernel with a low arithmetic intensity waits on HBM, so its best speed is 7,672 GB per second times its FLOPs per byte. A kernel with a high arithmetic intensity waits on the FP32 cores instead, and its best speed is 74.45 TFLOPS, which means 74.45 trillion FLOPs per second. The two limits meet at 9.7 FLOPs per byte, which is called the ridge point.{% include components/sidenote.html id="sn-ridge" label="2" text="74.45 TFLOPS ÷ 7,672 GB per second = 9.7 FLOPs per byte." %} A 32-bit number is 4 bytes, so a kernel needs about 39 operations for each number that it moves to keep the FP32 cores busy.
 
 [![Highest possible FP32 speed on the B200 against FLOPs per byte moved, on log scales. The speed rises with FLOPs per byte up to the ridge point at 9.7, then stays flat at 74.45 TFLOPS]({{ '/assets/images/roofline.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/roofline.svg' | relative_url }})
 
@@ -154,9 +155,9 @@ A matrix multiplication `C = A · B` takes a matrix `A` with M rows and K column
 
 A program stores a matrix in memory as one long list. In row-major order the rows come one after another, so element `(r, c)` of a matrix with K columns is at place `r × K + c`. The kernels below use row-major order for all three matrices.
 
-The size in this note is M = N = K = 4096. `C` has 4096 × 4096 elements, and each one needs 4,096 multiplications and 4,096 additions, so the whole product is 2 × 4096³, which is about 137 billion operations. At 74.45 trillion operations per second, the B200 needs at least 1.85 ms.
+The size in this note is M = N = K = 4096. Each of the 4096 × 4096 elements of `C` needs 4,096 multiplications and 4,096 additions, so the whole product is about 137 billion operations, and the B200 needs at least 1.85 ms for it at its full FP32 speed.
 
-Each matrix holds about 16.8 million numbers, which take about 67 MB. If the B200 read each number of the three matrices from HBM only once, the reads would take about 0.026 ms, and the math would take about 70 times longer than the reads. A matrix multiply of this size can therefore keep the FP32 cores busy, as long as it reads each number from HBM a few times and [uses it many times]({{ '/notes/gpu.html#reusing-numbers' | relative_url }}).
+If the B200 read each number of the three matrices from HBM only once, the math would take about 70 times longer than the reads.{% include components/sidenote.html id="sn-reads" label="3" text="Each matrix holds about 16.8 million numbers, which take about 67 MB. Reading the three matrices once takes about 0.026 ms, against at least 1.85 ms for the math." %} A matrix multiply of this size can therefore keep the FP32 cores busy, as long as it reads each number from HBM a few times and [uses it many times]({{ '/notes/gpu.html#reusing-numbers' | relative_url }}).
 
 ## cuBLAS reference
 
@@ -208,7 +209,7 @@ In a 32 by 32 block, the 32 threads of a warp have `threadIdx.x` from 0 to 31 an
 
 [![Kernel 1 at one step k: the warp is 32 rows of one column of C. It reads one number from each of 32 rows of A, and each of those numbers needs its own 32-byte sector, plus one number of B, for 33 sectors in all]({{ '/assets/images/matmul-kernel1.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/matmul-kernel1.svg' | relative_url }})
 
-In a 16 by 16 block, a warp works on 16 rows and 2 columns of `C`. It reads `A` from 16 rows, and its two numbers of `B` sit next to each other in one sector, so the warp moves 17 sectors at each step. The 16 by 16 blocks move about half as many sectors as the 32 by 32 blocks, and they took about half the time. In an 8 by 8 block, a warp works on 8 rows and 4 columns of `C`, so it moves 8 sectors of `A` and 1 of `B`, which is 9 in all. The 8 by 8 blocks took about half the time again.{% include components/sidenote.html id="sn-ratio" label="2" text="The times for 32 by 32 and 16 by 16 blocks differ by 247 / 127 = 1.95, and their counts of sectors by 33 / 17 = 1.94. For 16 by 16 and 8 by 8 blocks it is 127 / 66.7 = 1.90 against 17 / 9 = 1.89. The speed of kernel 1 is set almost entirely by the number of sectors that its warps move." %}
+In a 16 by 16 block, a warp works on 16 rows and 2 columns of `C`. It reads `A` from 16 rows, and its two numbers of `B` sit next to each other in one sector, so the warp moves 17 sectors at each step. The 16 by 16 blocks move about half as many sectors as the 32 by 32 blocks, and they took about half the time. In an 8 by 8 block, a warp works on 8 rows and 4 columns of `C`, so it moves 8 sectors of `A` and 1 of `B`, which is 9 in all. The 8 by 8 blocks took about half the time again.{% include components/sidenote.html id="sn-ratio" label="4" text="The times for 32 by 32 and 16 by 16 blocks differ by 247 / 127 = 1.95, and their counts of sectors by 33 / 17 = 1.94. For 16 by 16 and 8 by 8 blocks it is 127 / 66.7 = 1.90 against 17 / 9 = 1.89. The speed of kernel 1 is set almost entirely by the number of sectors that its warps move." %}
 
 ## Kernel 2: reading neighboring numbers
 
@@ -353,8 +354,8 @@ Kernel 4 took 6.35 ms, which is 21.65 TFLOPS and 2.10 times faster than kernel 3
 - Threads: a block has 64 by 4 = 256 threads, and each one computes a column of 16 elements, so the tile of `C` is 64 by 64.
 - Shared memory: `s_A` and `s_B` take 2 KB, far below what an SM has.
 - Registers: each thread keeps its 16 results and its other variables in registers, and the threads of an SM share 65,536 of them.
-  - Kernel 4 uses 60 registers for each thread, so a block of 256 threads needs 256 × 60 = 15,360 registers.
-  - 4 blocks need 61,440, and a fifth block doesn't fit, so an SM runs 1,024 threads, half of the 2,048 that it can hold.
+  - Kernel 4 uses 60 registers for each thread, so 4 blocks of 256 threads fit on an SM, and a fifth block doesn't.
+  - An SM therefore runs 1,024 threads, half of the 2,048 that it can hold.
 
 ### Operations and loads
 
@@ -421,7 +422,7 @@ Kernel 5 took 5.53 ms, which is 24.86 TFLOPS and 1.15 times faster than kernel 4
 
 - Threads: a block has 16 by 16 = 256 threads, and each one computes a 4 by 4 square, so the tile of `C` is 64 by 64, as in kernel 4.
 - Shared memory: `s_A` and `s_B` hold 256 numbers each, which is 2 KB in all, one number of each for every thread.
-- Registers: kernel 5 uses 56 registers for each thread, so a block needs 256 × 56 = 14,336 registers, and 4 blocks fit on an SM, which is 1,024 threads.
+- Registers: kernel 5 uses 56 registers for each thread, so 4 blocks fit on an SM, which is 1,024 threads.
 
 ### Operations and loads
 
@@ -441,7 +442,7 @@ Shared memory still takes longer than the FP32 cores, but the gap is smaller tha
 
 In kernel 5, each thread copies one number of `A` and one number of `B` at each step, so a tile holds exactly one number for each thread. A block has 256 threads, so a tile of `A` is 64 rows by only 4 columns, and each step covers 4 values of `k`. Every step ends with a wait for global memory and the waits at `__syncthreads()`, and with such short steps a warp spends much of its time waiting.
 
-Kernel 6 makes the steps longer by changing only how the threads copy the tiles. The loop that computes the results stays the same as in kernel 5. The copy changes in two ways:
+Kernel 6 makes the steps longer by changing only how the threads copy the tiles. The copy changes in two ways:
 
 1. Each copy moves 4 neighboring numbers of a row. CUDA has a type `float4` that holds 4 floats, so one 16-byte load reads the 4 numbers from global memory, and one 16-byte store writes them into shared memory. A load that moves several numbers with one instruction is called a vector load.
 2. A thread can copy several groups of 4 at each step, one after another. A tile then doesn't have to hold one copy for each thread, so the size of the tile and BK can be chosen freely.
@@ -632,7 +633,7 @@ Warp tiling keeps the 8 by 8 elements for each thread but spreads them out, so t
 
 [![Warp tiling from the block down to one thread. The block's tile of C is split among 8 warps. The piece of warp 0 is split into 4 sub-pieces, and in each one the 32 threads sit as 4 rows of 8 squares of 4 by 4, each cell labeled with its thread. Above the piece, each cell of s_B is 4 numbers and is labeled with the thread that loads it, 0 to 7 and then 0 to 7 again. Thread 0 has a square in each sub-piece, so it loads 2 groups of s_B and 2 of s_A at each k. It keeps its 4 squares in registers as 8 by 8 results and updates them from 8 numbers of s_A and 8 of s_B]({{ '/assets/images/kernel9-levels.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/kernel9-levels.svg' | relative_url }})
 
-The next picture shows which numbers of `s_B` threads 0 to 7 load at one `k`, in kernel 8 and in kernel 9:
+Here are the numbers of `s_B` that threads 0 to 7 load at one `k`, in kernel 8 and in kernel 9:
 
 [![Which banks threads 0 to 7 use in their first load of s_B. Each box is 4 neighboring numbers, and 8 boxes fill the 32 banks. In kernel 8, thread t loads boxes 2t and 2t + 1, so in the first load threads 0 and 4 both use banks 0 to 3, and so do 1 and 5, 2 and 6, and 3 and 7, and the load takes 2 passes. In kernel 9, thread t loads boxes t and t + 8, so in each load every thread has banks of its own, and the load takes 1 pass]({{ '/assets/images/kernel9-banks.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/kernel9-banks.svg' | relative_url }})
 
@@ -730,7 +731,7 @@ In kernel 10, a thread loads its numbers of `s_A` and `s_B` for one `k` and uses
 
 Kernel 11 does the same. Each thread keeps two sets of registers for its numbers of `s_A` and `s_B`. While the `FFMA2`s for `k` use one set, the loads for `k + 1` fill the other set, so the numbers are ready when the thread gets to `k + 1`. A register has a fixed name in each instruction, so the code can only pick the set `k % 2` if the compiler knows `k`. The loop over `k` is therefore written out in full with `#pragma unroll`.
 
-The second set and the longer loop need more registers. With them, the compiler moved the loads of the next tile from global memory, which kernel 8 starts before the loop over `k`, to after the loop, probably to save the registers that would hold them during the loop. Each step then waited for global memory again. Kernel 11 therefore copies the tiles with asynchronous copies, which CUDA has as `__pipeline_memcpy_async`. An asynchronous copy goes from global memory straight into shared memory without passing through registers, and the thread goes on while the copy is on the way. The kernel keeps 4 buffers of each tile, so the copies of the next 3 tiles can be on the way while the block computes on one.{% include components/sidenote.html id="sn-async" label="3" text="Neither change helps on its own here. Asynchronous copies alone made kernel 10 slower, because kernel 10 hardly waits for global memory, and the copies into the transposed s_A take one instruction for each number. Loading ahead alone also made it slower, because the compiler moved the loads of the next tile behind the loop. Together, the two take kernel 10 from 2.48 to 2.39 ms." %}
+The second set and the longer loop need more registers. With them, the compiler moved the loads of the next tile from global memory, which kernel 8 starts before the loop over `k`, to after the loop, probably to save the registers that would hold them during the loop. Each step then waited for global memory again. Kernel 11 therefore copies the tiles with asynchronous copies, which CUDA has as `__pipeline_memcpy_async`. An asynchronous copy goes from global memory straight into shared memory without passing through registers, and the thread goes on while the copy is on the way. The kernel keeps 4 buffers of each tile, so the copies of the next 3 tiles can be on the way while the block computes on one.{% include components/sidenote.html id="sn-async" label="5" text="Neither change helps on its own here. Asynchronous copies alone made kernel 10 slower, because kernel 10 hardly waits for global memory, and the copies into the transposed s_A take one instruction for each number. Loading ahead alone also made it slower, because the compiler moved the loads of the next tile behind the loop. Together, the two take kernel 10 from 2.48 to 2.39 ms." %}
 
 [![One warp over one step. In kernel 10, each k loads its numbers from s_A and s_B, waits for them and then runs its 32 FFMA2s, so the FFMA2s stop at every k. In kernel 11, the numbers for k + 1 load while the FFMA2s for k run, so the FFMA2s run without a break. Before the last k, the warp waits for the next tile and syncs, and the numbers of the next tile for k = 0 load while the last FFMA2s run. The asynchronous copies of the next tiles are on the way during the whole step]({{ '/assets/images/kernel11-load-ahead.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/kernel11-load-ahead.svg' | relative_url }})
 
@@ -791,7 +792,7 @@ Kernel 11 is limited by the SM itself, not by HBM. The SM is busy about 78% of t
 
 [![Nsight Compute's Warp State Statistics for kernel 11, in cycles per instruction that a warp starts. The largest bars are math pipe throttle at about 1.1, not selected at about 1.1, selected at 1.0 and wait at about 0.9. Short scoreboard, barrier, dispatch stall and long scoreboard are all below 0.35]({{ '/assets/images/ncu-kernel11-warp-state.svg' | relative_url }})]({{ '/assets/images/ncu-kernel11-warp-state.svg' | relative_url }})
 
-The second picture shows where a warp spends its ticks, counted for each instruction that it starts. The two largest reasons are that the FP32 cores of its quarter are still busy with earlier `FFMA2`s, and that another warp of the quarter started an instruction on that tick. In both cases the quarter is already working. The waits for global memory, for shared memory and at `__syncthreads()`, which kernels 6, 8 and 11 went after one by one, are now small.
+Nsight Compute also counts where a warp spends its ticks, for each instruction that it starts. The two largest reasons are that the FP32 cores of its quarter are still busy with earlier `FFMA2`s, and that another warp of the quarter started an instruction on that tick. In both cases the quarter is already working. The waits for global memory, for shared memory and at `__syncthreads()`, which kernels 6, 8 and 11 went after one by one, are now small.
 
 The rest of the gap is inside the SM:
 

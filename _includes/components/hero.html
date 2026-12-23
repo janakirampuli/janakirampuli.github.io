@@ -1,0 +1,11 @@
+{%- comment -%}
+Picture under the title. The post layout includes it on each page that has `hero` in
+its front matter. The drawings are in hero.js, and the styles are in pages.css.
+
+Usage, in the front matter of a post or note:
+  hero: rope
+
+`hero` is one of: gpu, matmul, tensor-cores, flash-attention, transformer, rope, bpe, training,
+system-1, auth, rebac, learning, dice, rl.
+{%- endcomment -%}
+<div class="hero" data-hero="{{ include.name | escape }}"><canvas></canvas></div>

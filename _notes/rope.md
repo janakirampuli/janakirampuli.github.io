@@ -7,6 +7,7 @@ tags: ["llm", "rope", "position"]
 project: llm-from-scratch
 part: 2
 published: true
+hero: rope
 ---
 
 RoPE (rotary position embedding) tells a model where each token is in the text. It turns the numbers of each token by an angle that depends on the position of the token.
@@ -37,7 +38,7 @@ The model therefore needs the position of each token in addition to its vector. 
 
 ## How RoPE turns a pair of numbers
 
-RoPE works on two numbers of a vector at a time. The two numbers are the coordinates of a point, and the diagram shows the point as an arrow from the center. RoPE turns the arrow by `position × θ`, where `θ` is a fixed angle. In the diagram `θ` is 30°, and you can select a word to see its turn.
+RoPE works on two numbers of a vector at a time. The two numbers are the coordinates of a point, so let's draw the pair as an arrow from the center to the point. RoPE turns the arrow by `position × θ`, where `θ` is a fixed angle. In the diagram `θ` is 30°, and you can select a word to see its turn.
 
 {% include components/rope-rotate.html step="30" %}
 
@@ -56,7 +57,7 @@ $$
 
 To compare two tokens, the model calculates a score from their arrows. The score is high when the two arrows point in the same direction, and it is negative when they point in opposite directions. The score is 0 when the arrows are at a right angle.
 
-The diagram shows the arrows of `cat` and `mat` after their turns, with a `θ` of 20°. You can change the distance between the words, and you can move both words together.
+Here are the arrows of `cat` and `mat` after their turns, with a `θ` of 20°. You can change the distance between the words, and you can move both words together.
 
 {% include components/rope-relative.html step="20" %}
 
@@ -70,7 +71,7 @@ The score therefore depends on the distance between two tokens, and it doesn't d
 
 ## A different speed for each pair
 
-Each pair of a vector turns at its own speed. The table gives the meaning of the two words that the explanation uses.
+Each pair of a vector turns at its own speed. Here is what the two words mean in this note:
 
 | Word | Meaning |
 |---|---|
@@ -85,7 +86,7 @@ $$
 
 The formula gives the angle of pair $k$ in radians, and 1 radian is approximately 57°. Pair 1 turns the fastest, and each later pair turns more slowly.
 
-The diagram shows one token that has a vector of 8 numbers, so it has 4 pairs. Each circle shows the turn of one pair at the selected position, and the dashed line shows its turn at the next position.
+Here is one token that has a vector of 8 numbers, so it has 4 pairs. Each circle shows the turn of one pair at the selected position, and the dashed line shows its turn at the next position.
 
 {% include components/rope-clocks.html dim="8" position="7" %}
 
@@ -93,7 +94,7 @@ A fast pair turns by a large angle from one position to the next, so it separate
 
 ## Why the pairs need different speeds
 
-One pair can't give a different score to each distance. The graph puts the same vector at two positions and shows the score between the two copies, for each distance from 0 to 100. The vector has 64 numbers, so it has 32 pairs. The score of the vector is the average of the scores of its pairs.
+One pair can't give a different score to each distance. To see why, let's put the same vector at two positions and plot the score between the two copies, for each distance from 0 to 100. The vector has 64 numbers, so it has 32 pairs. The score of the vector is the average of the scores of its pairs.
 
 {% include components/rope-curve.html dim="64" distance="6" %}
 
@@ -101,12 +102,12 @@ First, the score of pair 1 repeats approximately every 6 positions, so a distanc
 
 ## The score falls with distance
 
-The score between two positions becomes smaller when the positions are farther apart. The graph puts one vector at position A and a copy of it at each other position. The line shows the score between position A and each position, and you can select position B on the line to see the score between the two positions.
+The score between two positions becomes smaller when the positions are farther apart. Let's put one vector at position A and a copy of it at each other position, and plot the score between position A and each position. You can select position B on the line to see the score between the two positions.
 
 {% include components/rope-between.html dim="64" a="20" b="45" %}
 
 The line is highest at position A, where the distance is 0, and it falls on both sides. When position A changes, the line moves with it and keeps its shape, because the score depends only on the distance.
 
-The score falls because fewer pairs have a score near 1 at a larger distance. A pair has a score near 1 only when `distance × θ` is a small angle, which is true for fewer pairs when the distance is larger. The scores of the other pairs are spread between -1 and 1, so they add up to approximately 0. The fall isn't smooth, and the line has small rises and falls.
+The score falls because a pair has a score near 1 only when `distance × θ` is a small angle, and fewer pairs have a small angle when the distance is larger. The scores of the other pairs are spread between -1 and 1, so they add up to approximately 0. The fall isn't smooth, and the line has small rises and falls.
 
-The graph shows only the effect of the turns on two copies of one vector. In a model, the two vectors are different, so the scores are different and a token that is far away can still get a high score.
+The graph uses two copies of one vector, so the scores come only from the turns. In a model, the two vectors are different, so the scores are different and a token that is far away can still get a high score.

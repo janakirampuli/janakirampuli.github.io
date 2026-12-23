@@ -7,6 +7,7 @@ tags: ["llm", "tokenization", "bpe"]
 project: llm-from-scratch
 part: 1
 published: true
+hero: bpe
 ---
 
 A BPE (byte-pair encoding) tokenizer starts with the 256 byte values as its vocabulary. Training repeatedly merges the most frequent pair of adjacent tokens into a new token.
@@ -49,9 +50,9 @@ A higher ratio is better, because the same text becomes fewer ids.
 
 A computer stores text as numbers. Unicode gives each character a number called a code point, and there are approximately 150,000 code points.
 
-Code points could be the tokens, but the vocabulary would have approximately 150,000 entries before training starts. Most of the characters are rare, so most of the entries would almost never be used.
+Code points could be the tokens, but then the vocabulary would start with all of them before training. Most of the characters are rare, so most of the entries would almost never be used.
 
-UTF-8 changes each code point into 1 to 4 bytes, and a byte is a number from 0 to 255. The table shows some examples.
+UTF-8 changes each code point into 1 to 4 bytes, and a byte is a number from 0 to 255. Here are some examples:
 
 | Character | Code point | UTF-8 bytes |
 |---|---|---|
@@ -64,7 +65,7 @@ So all text becomes a list of numbers from 0 to 255. Byte-level BPE starts its v
 
 Bytes have disadvantages. First, text in languages other than English starts with more tokens per character, because their characters use more bytes. Second, some byte lists aren't valid UTF-8. For example, the byte `195` must be followed by a second byte, and a list of tokens can stop in the middle of a multi-byte character. The decoder must therefore accept bytes that aren't valid UTF-8.
 
-Starting from bytes also makes the lists long. For example, the sentence `the cat saw the hat 🙂` is the following list of bytes.
+Starting from bytes also makes the lists long. For example, here are the bytes of the sentence `the cat saw the hat 🙂`:
 
 ```text
 116 104 101 32 99 97 116 32 115 97 119 32 116 104 101 32 104 97 116 32 240 159 153 130
@@ -86,7 +87,7 @@ BPE training runs the following steps in order.
 3. Count. Store each distinct pre-token as a tuple of byte tokens, together with the number of times it occurs.
 4. Merge until the vocabulary is full. Count each pair of adjacent tokens, and weight each count by the number of times the word occurs. Then merge the most frequent pair in all words. Add the merged token to the vocabulary, and record the merge. If two counts are equal, pick the pair that comes last when you compare the bytes in dictionary order.
 
-The following example uses a small corpus, which is `" the"` ×5, `" then"` ×2, `" cat"` ×3, and `" hat"` ×1. The corpus has no special token, so the vocabulary starts with only the 256 byte values. The symbol `␣` stands for a space.
+Here is a small corpus to train on: `" the"` ×5, `" then"` ×2, `" cat"` ×3, and `" hat"` ×1. The corpus has no special token, so the vocabulary starts with only the 256 byte values. The symbol `␣` stands for a space.
 
 {% include components/bpe-train.html words=" the:5| then:2| cat:3| hat:1" merges="6" %}
 
@@ -96,11 +97,11 @@ A merge changes only a small number of words. For example, in the first three me
 
 ## Speed improvements
 
-Each merge has to be cheap, because a large text has many thousands of distinct words and training does thousands of merges. The ideas in the section keep the work of each merge small, and each idea is shown on the small example.
+Each merge has to be cheap, because a large text has many thousands of distinct words and training does thousands of merges. The ideas below keep the work of each merge small, and each one uses the small example.
 
 ### Update only the words that change
 
-The first merge in the example is `t` + `h`. The table shows what the merge does to each word.
+The first merge in the example is `t` + `h`. Here is what the merge does to each word:
 
 | Word | Count | After the merge | Changed? |
 |---|---|---|---|
@@ -179,9 +180,9 @@ Then change each distinct word into bytes once. The example needs 4 conversions 
 
 My implementation spends its time in different places on the two datasets. On TinyStories, the main process waits for the workers for 87% of the time. Inside a worker, the regex `findall` call takes 75% of the time, and the call is C code in the `regex` library.
 
-On OpenWebText, the merge loop takes most of the time. Training on the validation split (290 MB, vocabulary size 32,000) takes 62 s, and the merge loop uses approximately 89% of it.
+On OpenWebText, the merge loop takes most of the time, approximately 89% of a training run on the validation split.{% include components/sidenote.html id="sn-owt-run" label="1" text="The validation split is 290 MB, and the run trains a vocabulary of 32,000 tokens in 62 s." %}
 
-Web text has many rare words, so each merge touches more words. On OpenWebText, a merged pair is in approximately 204 distinct words per merge, and on TinyStories the number is approximately 11. Each changed word also recomputes all of its pairs.
+Web text has many rare words, so each merge touches more words. On OpenWebText, a merged pair is in approximately 204 distinct words per merge, and on TinyStories the number is approximately 11. The code also recomputes all the pairs of each changed word.
 
 | Per merge, OpenWebText validation split | Count |
 |---|---|
@@ -224,13 +225,13 @@ Merges 4, 5, and 6 don't apply to the word, so the result is the two tokens `␣
 
 A special token such as `<|endoftext|>` is never split, so it stays as one token and gets its own id.
 
-The diagram shows the full path from text to ids for one sentence, and you can change the text and the number of merges. The diagram trains its vocabulary in the page on five short sentences about a cat, a dog, and a hat, so a word that isn't in the five sentences stays as single bytes or small pieces.
+Here is the full path from text to ids for one sentence, and you can change the text and the number of merges. The diagram trains its vocabulary in the page on five short sentences about a cat, a dog, and a hat, so a word that isn't in the five sentences stays as single bytes or small pieces.
 
 {% include components/tokenize.html text="the cat saw the hat 🙂<|endoftext|>" %}
 
 In the diagram, the ids 0 to 255 are the byte values, and the special token `<|endoftext|>` has id 256. The merged tokens start at id 257, in the order in which training found them. The order of the ids is a choice, and other tokenizers order their vocabulary differently.
 
-The emoji isn't in the training sentences, so it stays as four tokens of one byte each. One byte of an emoji isn't valid UTF-8, so the diagram shows each of the four bytes as a hex value such as `\xf0`.
+The emoji isn't in the training sentences, so it stays as four tokens of one byte each. One byte of an emoji isn't valid UTF-8, so each of the four bytes appears as a hex value such as `\xf0`.
 
 Decoding changes ids back into text, and it is the easier direction. The tokenizer looks up the bytes of each id and joins all the bytes, and then it reads the result as text. The two ids from the example give `␣the` and `n`, which join to give `␣then` again.
 
@@ -238,7 +239,7 @@ Caching makes encoding much faster, because a small number of common words make 
 
 ## Comparison with Gigatoken
 
-[Gigatoken](https://github.com/marcelroed/gigatoken) is a tokenizer written in Rust that encodes the 11 GB OpenWebText file at 8.8 GB/s on an M4 Max laptop, so the full file takes less than 2 seconds. For comparison, HuggingFace `tokenizers` runs at 6.9 MB/s and `tiktoken` runs at 63 MB/s. Gigatoken speeds up the same two parts that were slow in my code, which are pre-tokenization and the merges.
+[Gigatoken](https://github.com/marcelroed/gigatoken) is a tokenizer written in Rust that encodes the 11 GB OpenWebText file in less than 2 seconds on an M4 Max laptop, much faster than HuggingFace `tokenizers` and `tiktoken`.{% include components/sidenote.html id="sn-gigatoken-speed" label="2" text="Gigatoken runs at 8.8 GB/s, HuggingFace `tokenizers` runs at 6.9 MB/s, and `tiktoken` runs at 63 MB/s." %} Gigatoken speeds up the same two parts that were slow in my code, which are pre-tokenization and the merges.
 
 For pre-tokenization, Gigatoken uses a hand-written scanner instead of a regex library, and the scanner gives the same splits. The scanner examines 8 bytes at a time, and a later version examines 64 bytes at a time. On one CPU core, the speed went from 47 MB/s with a regex library to more than 1 GB/s.
 

@@ -7,6 +7,7 @@ tags: ["llm", "transformer", "attention"]
 project: llm-from-scratch
 part: 3
 published: true
+hero: transformer
 extra_css:
   - /assets/css/transformer.css
 ---
@@ -19,7 +20,7 @@ The sentence is `the cat saw the hat` from the [BPE note](/notes/bpe-tokenizer.h
 
 {% include components/tf.html diagram="explorer" %}
 
-In the view, each token is a colored lane that goes from left to right through the model. The view shows one layer, and a real model repeats the layer N times.
+In the view, each token is a colored lane that goes from left to right through the model. The view has one layer, and a real model repeats the layer N times.
 
 ## Contents
 
@@ -39,7 +40,7 @@ In the view, each token is a colored lane that goes from left to right through t
 
 ## The path through the model
 
-The table lists the steps of the model in order.
+Here are the steps of the model, in order:
 
 | Step | What it does |
 |---|---|
@@ -124,13 +125,13 @@ $$
 
 A token must not look at the tokens after it, because the model must guess the later tokens.{% include components/sidenote.html id="sn-parallel" label="4" text="The mask also makes training fast. A model that reads the text one token at a time must wait for each step. With the mask, each position sees only the tokens before it, so one pass over $T$ tokens gives $T$ next-token guesses at the same time, and no guess can see the token that it must guess." %} The causal mask removes the scores for later tokens before the softmax. Softmax then changes each row of scores into weights that are 0 or more and that add up to 1.
 
-The diagram shows the four steps of attention for four heads.
+Here are the four steps of attention for four heads:
 
 {% include components/tf.html diagram="attention" %}
 
 A model has many heads in each layer, and each head has its own queries, keys and values, so each head can look for a different kind of information.{% include components/sidenote.html id="sn-heads" label="5" text="A softmax gives one weighted average, so one head that needs information from two different tokens must split its weight between them and gets a mix of both. With $h$ heads of size $d/h$, a token can take one kind of information from one token and another kind from a different token. The $h$ heads together have the same number of weights as one head of size $d$, so the extra heads cost almost nothing." %} The model joins the outputs of all the heads, and one more matrix mixes them into one vector for each token. The transformer paper calls the heads multi-head attention.
 
-The four heads in the diagram show patterns that trained models often have, e.g., one head looks at the token before, and one head looks at the first token.{% include components/sidenote.html id="sn-sink" label="6" text="The weights of each row must add up to 1, so a head must put its weight somewhere, even when no token has what it looks for. Trained models often put that weight on the first token, which every token can see. Such tokens are called attention sinks, and a model gets much worse when the first tokens are taken out of its view." %} The numbers in the diagram are made up.
+The four heads in the diagram show patterns that trained models often have, e.g., one head looks at the token before, and one head looks at the first token.{% include components/sidenote.html id="sn-sink" label="6" text="The weights of each row must add up to 1, so a head must put its weight somewhere, even when no token has what it looks for. Trained models often put that weight on the first token, which every token can see. Such tokens are called attention sinks, and a model gets much worse when the first tokens are taken out of its view." %}
 
 ## Positions with RoPE
 
@@ -164,11 +165,11 @@ $$
 p_i = \frac{e^{z_i}}{\sum_j e^{z_j}}
 $$
 
-The diagram shows the logits of the last token, `␣hat`, for eight tokens of the vocabulary, and the probabilities in the diagram are for the eight tokens only.
+Here are the logits of the last token, `␣hat`, for eight tokens of the vocabulary, with probabilities over the eight tokens only:
 
 {% include components/tf.html diagram="output" %}
 
-The model gives a guess at every position, e.g., the guess at `␣cat` is for the token after `␣cat`. The 3D view at the top shows a guess for each position.
+The model gives a guess at every position, e.g., the guess at `␣cat` is for the token after `␣cat`.
 
 The model here is decoder-only, which means that it keeps one half of the original transformer. The original transformer was for translation, and it had two halves. The encoder read the input sentence, and the decoder wrote the translation one token at a time. [GPT](https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf) (Radford and others, 2018) kept only the decoder and trained it to guess the next token, and the model here has the same design. The causal mask in attention makes the model a decoder, because each token sees only the tokens before it.{% include components/sidenote.html id="sn-cache" label="8" text="Because each token sees only the tokens before it, the keys and values of a token never change when new tokens come after it. When the model writes text one token at a time, it keeps the keys and values of the earlier tokens and calculates them only for the new token. The stored keys and values are called the KV cache, and with the cache each new token needs one new row of attention scores instead of the full grid." %}
 
@@ -184,7 +185,7 @@ The model here is decoder-only, which means that it keeps one half of the origin
 | $V$ | The number of tokens in the vocabulary |
 | $L$ | The number of layers |
 
-The next table follows the data through the model, and its last column gives the count of numbers in each tensor.
+Here are the tensors in the order the data goes through the model, with the count of numbers in each:
 
 | Tensor | Shape | Numbers |
 |---|---|---|
@@ -200,7 +201,7 @@ Each row of the attention scores has one score for each token, so the scores hav
 
 ### Weights
 
-A weight is one learned number of the model. The table counts the weights of each part, and $P$ is the total.
+A weight is one learned number of the model. Here are the weights of each part, and $P$ is the total:
 
 | Part | Weights |
 |---|---|
@@ -219,7 +220,7 @@ RoPE has no weights, because its angles come from a fixed formula. In float32, e
 
 ### FLOPs
 
-A FLOP is one floating-point operation, e.g., one multiplication or one addition. The product of an $m \times n$ matrix and an $n \times p$ matrix takes $2mnp$ FLOPs, because each of the $mp$ outputs needs $n$ multiplications and $n$ additions. The matrix products do almost all the work, so the table counts only them, for one forward pass over a batch.
+A FLOP is one floating-point operation, e.g., one multiplication or one addition. The product of an $m \times n$ matrix and an $n \times p$ matrix takes $2mnp$ FLOPs, because each of the $mp$ outputs needs $n$ multiplications and $n$ additions. The matrix products do almost all the work. Here are their FLOPs for one forward pass over a batch:
 
 | Matrix product | FLOPs |
 |---|---|
@@ -250,7 +251,7 @@ For a short text, the $d^2$ and $d\,d_{ff}$ terms are the largest, and the feed-
 
 ### Memory for training
 
-Training keeps four kinds of numbers in memory. AdamW, the optimizer that updates the weights, keeps two running averages for each weight, and the backward pass needs a gradient for each weight and the activations of the forward pass. In float32, each number takes 4 bytes.
+Training keeps more than the weights in memory. AdamW, the optimizer that updates the weights, keeps two running averages for each weight, and the backward pass needs a gradient for each weight and the activations of the forward pass. In float32, each number takes 4 bytes.
 
 | What | Numbers | Bytes |
 |---|---|---|
@@ -259,7 +260,7 @@ Training keeps four kinds of numbers in memory. AdamW, the optimizer that update
 | AdamW state, two averages for each weight | $2P$ | $8P$ |
 | Activations | $A$ | $4A$ |
 
-The activations are the outputs of the steps of the forward pass, and the model keeps them until the backward pass uses them. The table counts the main tensors.
+The activations are the outputs of the steps of the forward pass, and the model keeps them until the backward pass uses them. Here are the main tensors:
 
 | Tensors | Numbers |
 |---|---|

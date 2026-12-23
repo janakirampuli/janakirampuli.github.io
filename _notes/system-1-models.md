@@ -5,6 +5,7 @@ description: "How a System-1 model answers a typed question about some text in o
 date: 2026-12-11
 tags: ["llm", "system-1", "calibration"]
 published: true
+hero: system-1
 extra_css:
   - /assets/css/transformer.css
   - /assets/css/gpu.css
@@ -45,7 +46,9 @@ annoying because I can't track my other orders.
 
 The program needs three answers: which department gets the ticket (billing, technical or sales), how urgent it is from 1 to 5, and whether the customer asks for money back. It needs each answer in a fixed shape, with a number that says how sure the answer is, so that it can act alone on clear tickets and send the rest to a person.
 
-A large LLM such as Claude Opus at high effort answers all three questions well, but it's slow and costly. It thinks for hundreds or thousands of tokens before it answers, so one ticket can take several seconds and cost as much as a long chat reply. Structured outputs can make it return typed JSON, by allowing only the tokens that fit a schema, but it still writes the answer one token per forward pass. A probability written in the JSON is also just more text, and it isn't tied to how often the model is right. Kahneman called fast, automatic thinking System 1 and slow, step by step thinking System 2, and I wrote more about the two modes in people and in LLMs in [an earlier post](/_posts/learning.html#fast-thinking-and-slow-thinking).{% include components/sidenote.html id="sn-kahneman" label="1" text="In [Thinking, Fast and Slow](https://en.wikipedia.org/wiki/Thinking,_Fast_and_Slow) (2011). He took the names from the psychologists Keith Stanovich and Richard West." %} An LLM that reasons before it answers works like System 2, and the three questions about the ticket need something that works like System 1.
+A large LLM such as Claude Opus at high effort answers all three questions well, but it's slow and costly. It thinks for hundreds or thousands of tokens before it answers, so one ticket can take several seconds and cost as much as a long chat reply. Structured outputs can make it return typed JSON, by allowing only the tokens that fit a schema, but it still writes the answer one token per forward pass. A probability written in the JSON is also just more text, and it isn't tied to how often the model is right.
+
+Kahneman called fast, automatic thinking System 1 and slow, step by step thinking System 2, and I wrote more about the two modes in people and in LLMs in [an earlier post](/_posts/learning.html#fast-thinking-and-slow-thinking).{% include components/sidenote.html id="sn-kahneman" label="1" text="In [Thinking, Fast and Slow](https://en.wikipedia.org/wiki/Thinking,_Fast_and_Slow) (2011). He took the names from the psychologists Keith Stanovich and Richard West." %} An LLM that reasons before it answers works like System 2, and the three questions about the ticket need something that works like System 1.
 
 ## System-1 models
 
@@ -57,7 +60,7 @@ A System-1 model maps an input to a typed answer in one forward pass, without wr
 | Score | Where on this scale? | A value between $\ell$ and $u$ | How urgent, from 1 to 5? |
 | Noul | Is this statement true? | One probability | Does the customer ask for money back? |
 
-A request for the ticket could look like the JSON below. The format is made up for this note.
+Here is a request for the ticket, in a format made up for this note:
 
 ```json
 {
@@ -83,7 +86,7 @@ disappeared this morning.
 
 With causal attention, the token `refund` never sees `never mind`, and only the last token has seen the whole ticket. An encoder uses bidirectional attention, where every token sees every other token, so the vector for `refund` also knows the refund was taken back. Encoders of this kind come from [BERT](https://arxiv.org/abs/1810.04805) (Devlin and others, 2018), which was trained by hiding tokens behind a `[MASK]` token and guessing them from both sides.{% include components/sidenote.html id="sn-mlm" label="3" text="BERT hid 15% of the tokens and used the same cross-entropy loss as a language model, only at the hidden positions." %}
 
-BERT puts a `[CLS]` token at the start of every input. In an encoder, `[CLS]` attends to every token in every layer, so its final vector summarizes the whole input. The note calls that vector `h`.
+BERT puts a `[CLS]` token at the start of every input. In an encoder, `[CLS]` attends to every token in every layer, so its final vector summarizes the whole input. Let's call that vector `h`.
 
 ## Yes or no questions
 
@@ -183,17 +186,17 @@ The cross-encoder is more accurate, because the ticket's tokens attend to the qu
 
 An LLM judge makes two kinds of pass. First, prefill runs all the prompt tokens through the model at once and fills the KV cache, which is the same shape of work as the encoder's single pass. Second, each output token takes a decode step that runs one token through the model.
 
-A $d \times d$ layer on $n$ tokens does $2nd^2$ operations on $d^2$ weights, which is $2n$ per weight, and an H100's tensor cores need [about 590](/notes/gpu.html#reusing-numbers) per bf16 number read from memory to stay busy. A pass over 300 tokens does 600, so it keeps the tensor cores busy. A decode step does 2, so its speed is set by how fast the GPU can read the weights.
+A layer does two operations for each weight and each token. A pass over a whole prompt therefore does hundreds of operations for every weight it reads from memory, which is enough to [keep the tensor cores busy](/notes/gpu.html#reusing-numbers). A decode step runs one token, so it does only two operations for each weight, and its speed is set by how fast the GPU can read the weights.
 
-For a 300 token ticket, a 400 million weight System-1 model and an 8 billion weight LLM that writes 150 tokens, the H100's peak numbers give the timeline below.
+Here is the timeline on an H100 for a 300 token ticket, with a System-1 model of 400 million weights and an LLM of 8 billion weights that writes 150 tokens:
 
 [![A timeline on one H100 for 300 input tokens and 150 output tokens. The System-1 model makes one encoder pass of about 0.25 ms. The LLM judge makes a 5 ms prefill and then 150 decode steps that take about 720 ms in all]({{ '/assets/images/s1-cost.svg' | relative_url }}){: .ia-gpu-overview}]({{ '/assets/images/s1-cost.svg' | relative_url }})
 
-The encoder pass is $2 \times 0.4\text{B} \times 300$ = 0.24 trillion operations, about 0.25 ms. The LLM's prefill is 4.8 trillion operations, about 5 ms, and each decode step reads 16 GB of weights in about 4.8 ms, so the 150 steps take about 720 ms. Real times are longer, and a pass that should take 0.25 ms spends most of its real time on fixed costs such as starting kernels, so the measured gap is much smaller.
+The LLM spends almost all of its time on the decode steps, because each one reads all of its weights from memory. The times come from the H100's peak speeds, and real times are longer. A short encoder pass spends most of its real time on fixed costs, such as starting kernels, so the measured gap is much smaller.
 
-With a long input and a short answer, the gap shrinks to about the ratio of model sizes. For 8,000 input tokens and 5 output tokens, the encoder takes about 6.5 ms, and the LLM takes about 130 ms for prefill plus 24 ms for decode, so about 20 times as long.{% include components/sidenote.html id="sn-attn" label="4" text="Attention grows with the square of the input length, so at 8,000 tokens it adds a noticeable cost to both models." %} For the same reason, reading the probability of `Yes` from an LLM's first token doesn't make it as fast as a System-1 model, because the prefill through the bigger model still costs about 20 times as much.
+With a long input and a short answer, both models spend most of their time on the pass over the input, so the gap shrinks to about the ratio of the model sizes, which is 20 here.{% include components/sidenote.html id="sn-attn" label="4" text="Attention grows with the square of the input length, so at 8,000 tokens it adds a noticeable cost to both models." %} For the same reason, reading the probability of `Yes` from an LLM's first token doesn't make it as fast as a System-1 model, because the prefill through the bigger model still costs that much more.
 
-Batching helps the LLM more. A decode step over $B$ texts reads the weights once for all of them, so it does about $2B$ operations per weight, and the gap in tickets per second closes a lot. Each ticket still waits for its own decode steps one after another, so the gap in time per ticket stays.
+Batching helps the LLM more. A decode step over many texts reads the weights once for all of them, so the gap in tickets per second closes a lot. Each ticket still waits for its own decode steps one after another, so the gap in time per ticket stays.
 
 ## Calibration
 
@@ -217,13 +220,13 @@ Calibration alone doesn't make a model useful. If 30% of tickets ask for money b
 
 The AUROC measures whether the model ranks refund tickets above the others. Pick one random refund ticket and one random other ticket. The AUROC is the probability that the refund ticket gets the higher $p$, with ties counted as half. A perfect model gets 1.0, and the lazy model gets 0.5, the same as guessing.
 
-A proper scoring rule, such as the log loss or the Brier score $(p - y)^2$, measures calibration and ranking together, and a model gets its best expected score only by reporting what it believes. The lazy model's Brier score is $0.3 \times 0.7^2 + 0.7 \times 0.3^2 = 0.21$, so a useful model has to beat 0.21.
+A proper scoring rule, such as the log loss or the Brier score $(p - y)^2$, measures calibration and ranking together, and a model gets its best expected score only by reporting what it believes. The lazy model's Brier score is 0.21, so a useful model has to beat it.{% include components/sidenote.html id="sn-brier" label="6" text="30% of the tickets have $y = 1$ and a squared error of $0.7^2$, and 70% have $y = 0$ and a squared error of $0.3^2$. The average is $0.3 \times 0.49 + 0.7 \times 0.09 = 0.21$." %}
 
 A model with a good ranking and poor calibration is easy to fix with a temperature. A calibrated model with a poor ranking needs more training, because no change that keeps the order of the probabilities can move refund tickets above the others.
 
 ## Known failures
 
-The order of the options can change the answer. Each $h_i$ depends on where its `[MASK]` sits and on the options around it, so the same ticket with reordered options can get a different top option.{% include components/sidenote.html id="sn-order" label="6" text="LLMs answering multiple choice questions have the same problem. [Zheng and others (2023)](https://arxiv.org/abs/2309.03882) found that they prefer some option letters over others." %} Shuffling options during training reduces it, and so does averaging over several orders at inference, at one extra pass per order. Giving every option the same position numbers and blocking attention between options removes it completely, but then the options can't be compared with each other.
+The order of the options can change the answer. Each $h_i$ depends on where its `[MASK]` sits and on the options around it, so the same ticket with reordered options can get a different top option.{% include components/sidenote.html id="sn-order" label="7" text="LLMs answering multiple choice questions have the same problem. [Zheng and others (2023)](https://arxiv.org/abs/2309.03882) found that they prefer some option letters over others." %} Shuffling options during training reduces it, and so does averaging over several orders at inference, at one extra pass per order. Giving every option the same position numbers and blocking attention between options removes it completely, but then the options can't be compared with each other.
 
 Options that mean the same thing split the probability. With `[refund, money back, outage]`, a refund request might get about 0.45 on each of the first two, so a rule that acts above 0.8 never acts. Remove duplicates before asking, or add up the probabilities of options that mean the same thing.
 
@@ -243,7 +246,7 @@ Current models differ mainly in how the question and its options reach the model
 | Decoder fine-tuned for one question | Fixed in training | 1 prefill | Reward models, Llama Guard, Qwen3-Reranker |
 | Decoder fine-tuned for any typed question | Question and lettered options in the prompt | 1 prefill | Torchcast-decision, StartLux, Jeff 1.1 |
 
-An encoder with a fixed head is a classifier on the `[CLS]` vector, trained for one question. It is fast and accurate with enough labeled data, but its head only knows the labels it was trained on. To ask a different question, such as whether the customer is angry, someone has to label examples and train a new head before the model can answer it. At inference the model only runs forward passes. Meta's Prompt Guard, for example, is a fine-tuned mDeBERTa-v3. The encoders themselves have improved since BERT. DeBERTa-v3 keeps content and position in separate vectors inside attention, and ModernBERT adds RoPE and windowed attention, so it reads 8,192 tokens cheaply.
+An encoder with a fixed head is a classifier on the `[CLS]` vector, trained for one question. It is fast and accurate with enough labeled data, but its head only knows the labels it was trained on. To ask a different question, such as whether the customer is angry, someone has to label examples and train a new head. Meta's Prompt Guard, for example, is a fine-tuned mDeBERTa-v3. The encoders themselves have improved since BERT. DeBERTa-v3 keeps content and position in separate vectors inside attention, and ModernBERT adds RoPE and windowed attention, so it reads 8,192 tokens cheaply.
 
 GLiNER writes the labels into the input, each after a special token, and scores pieces of text against each label with a dot product, all in one pass. It finds names of things in text, and GLiClass applies the same idea to whole texts. It is the same design as the `[MASK]`-per-option choice head above.
 
@@ -251,7 +254,7 @@ Bi-encoders such as E5 and BGE embed each text on its own, and they usually pick
 
 A decoder LLM can also answer in one pass if the program reads a probability instead of letting it write. Some decoders are fine-tuned for one fixed question. A reward model replaces the next-token layer with one that outputs a single score from the last token, trained on pairs of answers where people picked the better one. Llama Guard keeps the next-token layer and reads the probability of `unsafe`, and Qwen3-Reranker reads `yes` against `no`.
 
-Other decoders are fine-tuned to answer any choice, score or noul question, using the [letter readout](#reading-the-answer-from-a-decoder) described above. An LLM with no fine-tuning can be read the same way, but fine-tuning makes it both more accurate and better calibrated, and the models at the top of JevBench are all of this kind. Decoders start from bigger and stronger models than encoders, but their prefill costs more in proportion to their size.
+Other decoders are fine-tuned to answer any choice, score or noul question, using the [letter readout](#reading-the-answer-from-a-decoder). An LLM with no fine-tuning can be read the same way, but fine-tuning makes it both more accurate and better calibrated, and the models at the top of JevBench are all of this kind. Decoders start from bigger and stronger models than encoders, but their prefill costs more in proportion to their size.
 
 ## Top models on JevBench
 

@@ -7,6 +7,7 @@ tags: ["llm", "training", "optimization"]
 project: llm-from-scratch
 part: 4
 published: true
+hero: training
 extra_css:
   - /assets/css/transformer.css
   - /assets/css/training.css
@@ -43,7 +44,7 @@ Each step of training goes through the same parts, in order:
 3. The gradients say how the loss changes when each weight changes.
 4. An optimizer uses the gradients to change the weights.
 
-The diagram trains a small network to sort points in a plane into two classes, where the orange points are inside a circle and the blue points are around it. The network has two inputs, which are the two coordinates of a point, and one output, which is the probability that the point is orange. Between them are two layers of four hidden units, which are the numbers that the network computes on the way from the input to the output. Each step takes a batch of 10 points and goes through the four parts. The two classes overlap near the edge of the circle, so no boundary can put every point on the correct side.
+Let's train a small network to sort points in a plane into two classes, where the orange points are inside a circle and the blue points are around it. The network has two inputs, which are the two coordinates of a point, and one output, which is the probability that the point is orange. Between them are two layers of four hidden units, which are the numbers that the network computes on the way from the input to the output. Each step takes a batch of 10 points and goes through the four parts. The two classes overlap near the edge of the circle, so no boundary can put every point on the correct side.
 
 In the drawing of the network, each line is a weight. Orange lines are positive weights and blue lines are negative weights, and a thicker line means a larger weight. In the plane, the shading shows the output of the network at each place, and the white line is the boundary where the probability is 0.5. The plot under them shows the average loss over all the points after each step.
 
@@ -55,7 +56,7 @@ A neural network is a stack of layers, and most layers are linear layers with an
 
 Without an activation function, many layers are no better than one layer. If you leave out the biases, two linear layers in a row give $W_2(W_1 x) = (W_2 W_1)\,x$. The result is again one linear layer, with the table $W_2 W_1$. Thus a stack of linear layers can only give a straight line, or a flat plane for many inputs, however many layers it has. An activation function between the layers lets each layer bend the output, so a network with enough units can follow almost any curve.{% include components/sidenote.html id="sn-bends" label="1" text="A network of ReLUs computes a function made of straight pieces. With one input and one layer of $n$ ReLU units, each unit adds at most one bend, at the input where its own input crosses 0. Thus the output is a curve with up to $n$ bends, and more bends can follow a curve more closely." %}
 
-In the diagram, a network with one layer of units fits the points as well as it can.
+Here is a network with one layer of units that fits the points as well as it can:
 
 {% include components/train.html diagram="activation" %}
 
@@ -95,7 +96,7 @@ $$
 \ell = -\log p_y
 $$
 
-Here $p_y$ is the probability that the model gives to the right class. If the model gives the right token a probability of 1, the loss is 0. A probability of 0.5 gives a loss of about 0.69, and a probability of 0.01 gives a loss of about 4.6. The loss grows without limit as $p_y$ goes to 0, so a confident wrong answer costs much more than an unsure one.{% include components/sidenote.html id="sn-pminusy" label="2" text="With softmax and cross-entropy together, the gradient of the loss for the logit of class $i$ is $p_i - y_i$, where $y_i$ is 1 for the right class and 0 for the others. Thus each step raises the logit of the right class in proportion to $1 - p_y$, and it lowers every other logit in proportion to its probability. A class that the model already gives almost 0 gets almost no change." %}
+Here $p_y$ is the probability that the model gives to the right class. If the model gives the right token a probability of 1, the loss is 0, and a probability of 0.01 gives a loss of about 4.6. The loss grows without limit as $p_y$ goes to 0, so a confident wrong answer costs much more than an unsure one.{% include components/sidenote.html id="sn-pminusy" label="2" text="With softmax and cross-entropy together, the gradient of the loss for the logit of class $i$ is $p_i - y_i$, where $y_i$ is 1 for the right class and 0 for the others. Thus each step raises the logit of the right class in proportion to $1 - p_y$, and it lowers every other logit in proportion to its probability. A class that the model already gives almost 0 gets almost no change." %}
 
 The model doesn't give probabilities directly. It gives one score $z_i$ for each class, called a logit, and a function called softmax changes the logits into probabilities. If you put the softmax into the loss, you can write the loss with the logits:
 
@@ -129,7 +130,7 @@ The gradient tells, for each weight, how fast the loss changes when the weight c
 
 For example, take a model that predicts a number $y$ from a number $x$ with a line, $\hat{y} = wx + b$, and one example $(x, y)$, with the loss $\ell = (wx + b - y)^2$. The slope for $w$ is $2(wx + b - y)\,x$. If the prediction is too large, $wx + b - y$ is positive. For a positive $x$, the slope is then positive, so a smaller $w$ gives a smaller loss.
 
-In the diagram, the dashed line has the slope of the loss at the current $w$.
+Here the dashed line has the slope of the loss at the current $w$:
 
 {% include components/train.html diagram="gradient" %}
 
@@ -175,7 +176,7 @@ $$
 
 The average $m$ is momentum. The division by $\sqrt{\hat{v}}$ is from RMSprop, which Hinton described in his [lecture slides](https://www.cs.toronto.edu/~tijmen/csc321/slides/lecture_slides_lec6.pdf) (2012), and it gives each weight a step of about the same size, whether its gradients are large or small.{% include components/sidenote.html id="sn-adamstep" label="5" text="When the gradient of a weight is steady, $\hat{m} / \sqrt{\hat{v}}$ is close to 1 or -1, so the step is close to $\eta$. Thus in Adam the learning rate is about the largest change of a weight in one step, whatever the units of the loss. In SGD the step is $\eta g$, so the right learning rate depends on the scale of the gradients." %} The averages $m$ and $v$ start at 0, so in the first steps they are too small. Adam corrects them as $\hat{m} = m / (1 - \beta_1^t)$ and $\hat{v} = v / (1 - \beta_2^t)$, where $t$ is the step number. The small number $\varepsilon$ stops a division by zero.
 
-The diagram runs SGD, momentum and Adam from the same start, and the chart under it shows the loss at each step. The first surface is a narrow valley, where the loss changes fast along one direction and slowly along the other. The second surface is a saddle point, where the gradient is 0 but the loss still goes down along one direction. In a network with many weights, most points where the gradient is 0 are saddle points and not low points.
+Let's run SGD, momentum and Adam from the same start on two surfaces, and plot the loss at each step. The first surface is a narrow valley, where the loss changes fast along one direction and slowly along the other. The second surface is a saddle point, where the gradient is 0 but the loss still goes down along one direction. In a network with many weights, most points where the gradient is 0 are saddle points and not low points.
 
 {% include components/train.html diagram="optim" %}
 
@@ -230,7 +231,7 @@ The training loop repeats one step many times. For a language model, each step d
 4. The loop clips the gradients, sets the learning rate from the schedule, and lets the optimizer change the weights.
 5. The loop sets the gradients back to zero, because most libraries add new gradients to the old ones.
 
-For example, the piece `the cat saw the hat` gives the input and the target in the diagram.
+Here are the input and the target for the piece `the cat saw the hat`:
 
 {% include components/train.html diagram="batch" %}
 

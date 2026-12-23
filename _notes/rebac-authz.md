@@ -5,9 +5,10 @@ description: "Relationship-based access control (ReBAC) with Cedar: roles, hiera
 date: 2026-09-19
 tags: ["authz", "rebac", "cedar", "backend", "systems"]
 published: true
+hero: rebac
 ---
 
-Relationship-based access control (ReBAC) decides a permission by looking for a path through relationships that the app stores, e.g., a user is in a group, the group can view an album, and the album contains a photo. This note explains how ReBAC handles sharing and permissions across resources, and how to build it on [Cedar](https://www.cedarpolicy.com/), which is a policy language from AWS.
+Relationship-based access control (ReBAC) decides a permission by looking for a path through relationships that the app stores, e.g., a user is in a group, the group can view an album, and the album contains a photo. The note explains how ReBAC handles sharing and permissions across resources, and how to build it on [Cedar](https://www.cedarpolicy.com/), which is a policy language from AWS.
 
 The [auth service note](/notes/auth-service.html) was about authentication, which finds out who the caller is. Authorization is the next step, and it decides whether a known caller can do an action on a resource. The caller is called the principal.
 
@@ -78,7 +79,7 @@ Most products need only the following kinds of relationship.
 2. A principal is a member of a group.
 3. A resource is inside another resource.
 
-The diagram shows the alice example.
+Here is the alice example:
 
 ```
 alice --member--> janeFriends --viewer--> janeTrips
@@ -109,7 +110,7 @@ Each action requires a minimum role, e.g., `ViewPhoto` requires `viewer` and `Ed
 
 The check for creating an item uses the item's container, because you can't have a role on an item that doesn't exist yet. For example, to add a photo you need `contributor` on the album.
 
-Some actions don't apply to one resource, e.g., creating an album or managing groups. Those actions stay plain RBAC, with account-wide roles such as admin and member. A grant doesn't give an account-wide role, so the admin of one album can't create groups.
+Actions that don't apply to one resource, e.g., creating an album or managing groups, stay plain RBAC with account-wide roles such as admin and member. A grant doesn't give an account-wide role, so the admin of one album can't create groups.
 
 ---
 
@@ -127,7 +128,7 @@ You can evaluate the graph with either a Zanzibar-style service or a policy libr
 
 Zanzibar-style services, e.g., [OpenFGA](https://openfga.dev) and [SpiceDB](https://authzed.com/spicedb), own both the data and the evaluation. You write relationships into the service and ask it whether alice can view VacationPhoto94.jpg. The service can also answer the harder question of which resources alice can reach. The cost is a second service on the request path, and a second copy of your relationships that must stay in sync with your database.
 
-[Cedar](https://www.cedarpolicy.com/) is a policy language from AWS that comes with an evaluator. The evaluator is a Rust library with WebAssembly bindings, and it runs inside your process and stores no data. You give it the policies, the relevant entities, and the request, and it returns a decision. [AWS Verified Permissions](https://aws.amazon.com/verified-permissions/) is the hosted version.
+[Cedar](https://www.cedarpolicy.com/) comes with an evaluator, which is a Rust library with WebAssembly bindings. The evaluator runs inside your process and stores no data. You give it the policies, the relevant entities, and the request, and it returns a decision. [AWS Verified Permissions](https://aws.amazon.com/verified-permissions/) is the hosted version.
 
 I use Cedar in the rest of the note. The grants are stored in the same database as their resources, so a resource and its first grant are written to one database, instead of to two systems that can fail independently.
 
@@ -137,7 +138,7 @@ The trade-off is that you have to load the relevant relationships yourself befor
 
 ## Defining the schema
 
-The schema tells Cedar which entity types exist, which entity can contain which, and which actions apply to which types. The following schema is written in the Cedar schema language.
+The schema tells Cedar which entity types exist, which entity can contain which, and which actions apply to which types. Here is the schema, written in the Cedar schema language:
 
 ```
 entity Account;
@@ -158,7 +159,7 @@ In practice, each entity also has an `accountId`, and each user has an account-w
 
 ## Writing policies
 
-A policy says who can do which actions on which resources. Jane's share, written by hand, is the following policy.
+A policy says who can do which actions on which resources. Here is Jane's share written by hand as a policy:
 
 ```
 permit(
@@ -168,7 +169,7 @@ permit(
 );
 ```
 
-Writing one policy per share gives you one policy for each grant row. Instead, each role gets one template, which is the same policy with placeholders.
+Writing one policy per share gives you one policy for each grant row. Instead, each role gets one template, which is the same policy with placeholders. Here is the `viewer` template:
 
 ```
 permit(
@@ -178,7 +179,7 @@ permit(
 );
 ```
 
-The template above is the `viewer` template, and the templates of the other roles differ only in their action lists. At request time, each relevant grant links the template to its own principal and resource, so Jane's grant row produces the first policy again.
+The templates of the other roles differ only in their action lists. At request time, each relevant grant links the template to its own principal and resource, so Jane's grant row produces the first policy again.
 
 All the inheritance comes from `in`, which matches the named entity or any entity below it.
 
@@ -191,7 +192,7 @@ Some built-in policies don't come from grants. They are the owner rule from the 
 
 ## Forbid policies and the tenant boundary
 
-The tenant boundary is a `forbid` policy that keeps each request inside one account. A tenant is one customer account.
+A tenant is one customer account, and the tenant boundary is a `forbid` policy that keeps each request inside one account.
 
 ```
 forbid(principal, action, resource)
@@ -213,7 +214,7 @@ A route declares the action that it needs, e.g., `ViewPhoto` on a photo. Before 
 2. The ancestors of the resource, e.g., the albums of a photo.
 3. The unexpired grants on the resource or its ancestors that belong to the caller, the caller's groups, or the account.
 
-The grants table can be large, but a check loads only a few rows from it. The server turns the rows into the request, the entities, and the policies that Cedar takes as input. The inputs for alice are the following.
+The grants table can be large, but a check loads only a few rows from it. The server turns the rows into the request, the entities, and the policies that Cedar takes as input. Here are the inputs for alice:
 
 ```
 request    User::"alice", Action::"ViewPhoto", Photo::"VacationPhoto94.jpg"
@@ -250,7 +251,7 @@ For example, if the caller has a direct `viewer` grant on a photo and the photo 
 
 A share creates or updates a grant, which consists of a principal, a resource, a role, and an optional expiry. The principal can be a user, a group, or all the users in the account. The code skips expired grants when it loads grants, so temporary access ends without a cleanup job.
 
-A share is also an action, so it goes through the same check as every other action. Apps usually permit sharing for editors, and sometimes only for admins, and viewers can't share. The following rules are also common.
+A share is also an action, so it goes through the same check as every other action. Apps usually permit sharing for editors, and sometimes only for admins. Viewers can't share. The following rules are also common.
 
 - You can't give someone a role higher than your own.
 - A resource always keeps at least one admin, so the last admin can't be removed or given a lower role.
